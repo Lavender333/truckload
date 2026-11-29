@@ -4,7 +4,7 @@ const core = window.TruckloadBackup;
 const config = window.TRUCKLOAD_CLOUD;
 const status = $('cloudStatus');
 const panel = $('cloudAccount');
-let user = null, revision = null, busy = false, settingPassword = false;
+let user = null, revision = null, busy = false, settingPassword = false, authMode = 'create', pendingEmail = '';
 const configured = !!(config?.enabled && config.url && config.publishableKey);
 const client = configured ? createClient(config.url, config.publishableKey, {
   auth: { persistSession: false, detectSessionInUrl: false, autoRefreshToken: true }
@@ -14,6 +14,13 @@ function render() {
   $('cloudSignedIn').hidden = !user || settingPassword;
   $('cloudSetPassword').hidden = !settingPassword;
   $('cloudAuthForms').hidden = !!user || settingPassword;
+  $('cloudPasswordLogin').hidden = authMode !== 'signin';
+  $('cloudCodeFlow').hidden = authMode === 'signin';
+  $('cloudSendCode').hidden = !!pendingEmail;
+  $('cloudVerifyCode').hidden = !pendingEmail;
+  $('cloudChooseCreate').setAttribute('aria-pressed',String(authMode==='create'));
+  $('cloudChooseSignIn').setAttribute('aria-pressed',String(authMode==='signin'));
+  $('cloudAuthIntro').textContent=authMode==='create'?'Start with your email. Verify the code, then choose a password.':authMode==='reset'?'Verify your email to set a new password.':'Welcome back. Sign in with your email and password.';
   $('cloudIdentity').textContent = user ? 'Signed in as ' + user.email : '';
   $('cloudRequestAccount').disabled = busy || !user;
 }
@@ -48,18 +55,27 @@ function download(payload) {
   const a = document.createElement('a'); a.href = url; a.download = 'truckload-cloud-backup.json';
   document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(url), 10000);
 }
-$('cloudSendCode').onsubmit = event => {
-  event.preventDefault(); const email = $('cloudEmail').value.trim();
-  run(async () => {
-    const { error } = await client.auth.signInWithOtp({ email, options: { shouldCreateUser: $('cloudAuthMode').value === 'create' } });
-    if (error) { reportFailure('email_request_failed'); throw Error('Could not send a verification code. Please wait before trying again.'); }
-    $('cloudVerifyCode').hidden = false;
-    status.textContent = 'Check your email for the sign-in code. Sending another code may require waiting one minute.';
-  });
-};
+function chooseAuth(mode){
+ if(busy)return;authMode=mode;pendingEmail='';$('cloudCode').value='';$('cloudLoginPassword').value='';$('cloudAuthMode').value=mode;
+ status.textContent='';render();
+}
+$('cloudChooseCreate').onclick=()=>chooseAuth('create');
+$('cloudChooseSignIn').onclick=()=>chooseAuth('signin');
+$('cloudForgotPassword').onclick=()=>{chooseAuth('reset');$('cloudEmail').value=$('cloudLoginEmail').value.trim();};
+$('cloudChangeEmail').onclick=()=>{pendingEmail='';$('cloudCode').value='';status.textContent='Enter the email address you want to use.';render();};
+async function sendCode(){
+ const email=pendingEmail||$('cloudEmail').value.trim().toLowerCase();
+ const {error}=await client.auth.signInWithOtp({email,options:{shouldCreateUser:authMode==='create'}});
+ if(error){reportFailure('email_request_failed');throw Error(error.status===429?'Please wait a minute before requesting another code.':'We could not send a verification code. Check your email address and try again.');}
+ pendingEmail=email;$('cloudCodeDestination').textContent='Enter the code sent to '+email+'.';
+ status.textContent='Check your inbox and spam folder. Codes expire after 10 minutes.';
+}
+$('cloudSendCode').onsubmit=event=>{event.preventDefault();run(sendCode);};
+$('cloudResendCode').onclick=()=>run(sendCode);
 $('cloudVerifyCode').onsubmit = event => {
-  event.preventDefault(); const email = $('cloudEmail').value.trim(), token = $('cloudCode').value.trim();
+  event.preventDefault(); const email = pendingEmail, token = $('cloudCode').value.trim();
   run(async () => {
+    if(!email)throw Error('Request an email code first.');
     const { data, error } = await client.auth.verifyOtp({ email, token, type: 'email' });
     if (error || !data.user) throw Error('That code could not be verified. Check the code or request a new one.');
     user = data.user; settingPassword = true; $('cloudCode').value = ''; $('cloudConsent').checked = false;
@@ -69,11 +85,14 @@ $('cloudVerifyCode').onsubmit = event => {
 async function reportFailure(kind) {
  try { await client.functions.invoke('app-inbox',{body:{action:'event',kind}}); } catch {} // Best effort, no business data or credentials.
 }
-async function signedIn() {
- $('cloudConsent').checked=false;
- status.textContent='Signed in. Nothing has been uploaded.';
- await refreshBackup(); await refreshRequests();
+async function signedIn(message='Signed in. Nothing has been uploaded.') {
+ pendingEmail='';$('cloudConsent').checked=false;status.textContent=message;
+ // A secondary backup/support outage must not make account creation look unsuccessful.
+ const results=await Promise.allSettled([refreshBackup(),refreshRequests()]);
+ const failures=results.filter(r=>r.status==='rejected').map(r=>r.reason.message);
+ if(failures.length)status.textContent=message+' '+failures.join(' ');
 }
+
 $('cloudPasswordLogin').onsubmit=event=>{event.preventDefault();run(async()=>{
  const {data,error}=await client.auth.signInWithPassword({email:$('cloudLoginEmail').value.trim(),password:$('cloudLoginPassword').value});
  $('cloudLoginPassword').value='';
@@ -85,13 +104,13 @@ $('cloudSetPassword').onsubmit=event=>{event.preventDefault();run(async()=>{
  if(password.length<12||password.length>128||password!==$('cloudConfirmPassword').value)throw Error('Use at least 12 characters and enter the same password twice.');
  const {error}=await client.auth.updateUser({password});
  if(error)throw Error('Password could not be saved. Choose another password or verify a fresh code.');
- $('cloudNewPassword').value='';$('cloudConfirmPassword').value='';settingPassword=false;await signedIn();
+ $('cloudNewPassword').value='';$('cloudConfirmPassword').value='';settingPassword=false;await signedIn(authMode==='create'?'Your account is ready. Nothing has been uploaded.':'Password saved. You are signed in.');
 });};
-$('cloudCancelPassword').onclick=()=>run(async()=>{await client.auth.signOut({scope:'local'});user=null;settingPassword=false;$('cloudNewPassword').value='';$('cloudConfirmPassword').value='';status.textContent='Password setup cancelled. Verify a new code to try again.';});
+$('cloudCancelPassword').onclick=()=>run(async()=>{const {error}=await client.auth.signOut({scope:'local'});if(error)throw error;user=null;settingPassword=false;pendingEmail='';$('cloudNewPassword').value='';$('cloudConfirmPassword').value='';status.textContent='Password setup cancelled. Verify a new code to try again.';});
 $('cloudSignOut').onclick = () => run(async () => {
   const { error } = await client.auth.signOut({ scope: 'local' });
   if (error) throw error;
-  user = null; revision = null; settingPassword = false; $('cloudSupportUpdates').replaceChildren(); $('cloudRequests').replaceChildren(); $('cloudConsent').checked = false;
+  user = null; revision = null; settingPassword = false; pendingEmail='';authMode='signin'; $('cloudSupportUpdates').replaceChildren(); $('cloudRequests').replaceChildren(); $('cloudConsent').checked = false;
   status.textContent = 'Signed out. Local trips and documents remain on this device. Use your own device.';
 });
 $('cloudRefresh').onclick = () => run(async () => { await currentUser(); await refreshBackup(); status.textContent = 'Cloud backup status refreshed.'; });

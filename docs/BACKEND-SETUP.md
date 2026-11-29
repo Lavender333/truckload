@@ -1,5 +1,15 @@
 > Current update: drivers now verify an email code, set a password, and then use password sign-in. Existing code-only accounts use Set or reset password. The expanded admin dashboard includes a private support inbox; see ADMIN-DASHBOARD.md. Historical setup notes below describe the earlier code-only release.
 
+## November 28 account usability and verification
+
+Create account is now the default entry point: email → verification code → choose and confirm password → signed-in backup controls. Returning customers select Sign in; Set or reset password verifies their email before changing the password. Resend code and Change email are explicit actions, and verification uses the email that received the code. A failed password update leaves password setup open; a backup/support fetch failure does not misreport successful account creation as failed.
+
+Account & privacy now collapses Questions & feedback and Privacy & analytics. After sign-in, backup alternatives, request history and account deletion requests have expandable sections. The inactive subscription panel is hidden. Analytics remains optional without a popup; its footer shortcut opens the privacy section.
+
+Local verification: 31 unit/database tests passed, plus Chromium and WebKit account, analytics and mobile suites. Account tests use mocked HTTP responses and include invalid codes, mismatched/rejected passwords, password setup during a backup outage, password sign-in/reset, consent gating and backup/request operations. Mobile checks cover seven viewport widths. These are not proof of live email delivery or live signup.
+
+Live blocker on November 28: the configured Supabase project hostname did not resolve. The dashboard requires the owner to sign in before project status can be inspected. Project pause is a possibility, not a confirmed diagnosis. Restore service availability and complete new-customer email verification/password creation, sign out, and password sign-in before marking live registration verified. No backend configuration or customer records were changed in this UI update.
+
 # Driver accounts and private cloud backups
 
 ## Current request workflow

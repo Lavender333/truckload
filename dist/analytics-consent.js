@@ -36,7 +36,7 @@
  document.addEventListener('DOMContentLoaded',()=>{
   document.getElementById('analyticsAllow')?.addEventListener('click',()=>choose('granted'));
   document.getElementById('analyticsDecline')?.addEventListener('click',()=>choose('denied'));
-  document.getElementById('analyticsPreferences')?.addEventListener('click',()=>{window.tab('account');document.getElementById('analyticsConsent')?.scrollIntoView({block:'center'});});
+  document.getElementById('analyticsPreferences')?.addEventListener('click',()=>{window.tab('account');const privacy=document.getElementById('accountPrivacy');if(privacy)privacy.open=true;document.getElementById('analyticsConsent')?.scrollIntoView({block:'center'});});
   render();if(read()==='granted')enable();
  });
 })();
