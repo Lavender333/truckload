@@ -2,6 +2,8 @@
 
 ## November 28 account usability and verification
 
+Latest update: the owner restored the project and reported Healthy. The public Auth settings endpoint returned HTTP 200, with email enabled, signups allowed and email confirmation required. Real new-customer email delivery/password setup remains unverified. The Account page now uses a compact two-choice form, shorter instructions and collapsed Help & feedback / Privacy sections; required backup consent and removal-request controls remain available.
+
 Phone navigation now uses fixed Calculate, Trips, Account and More buttons. More reveals Weekly dashboard, Fuel & DEF, Truck settings and Business costs without horizontal scrolling. Navigation tests exercise all seven destinations at phone widths, closing the menu after selection and via Escape. Network failures during code requests now explain that the account service could not be reached; rate-limit responses alone advise waiting before resending. The live backend hostname remains unreachable at this update.
 
 Create account is now the default entry point: email → verification code → choose and confirm password → signed-in backup controls. Returning customers select Sign in; Set or reset password verifies their email before changing the password. Resend code and Change email are explicit actions, and verification uses the email that received the code. A failed password update leaves password setup open; a backup/support fetch failure does not misreport successful account creation as failed.

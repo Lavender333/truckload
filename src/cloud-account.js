@@ -20,7 +20,7 @@ function render() {
   $('cloudVerifyCode').hidden = !pendingEmail;
   $('cloudChooseCreate').setAttribute('aria-pressed',String(authMode==='create'));
   $('cloudChooseSignIn').setAttribute('aria-pressed',String(authMode==='signin'));
-  $('cloudAuthIntro').textContent=authMode==='create'?'Start with your email. Verify the code, then choose a password.':authMode==='reset'?'Verify your email to set a new password.':'Welcome back. Sign in with your email and password.';
+  $('cloudAuthIntro').textContent=authMode==='create'?'Create an account for optional cloud backup.':authMode==='reset'?'Get an email code to reset your password.':'Sign in to access your cloud backup.';
   $('cloudIdentity').textContent = user ? 'Signed in as ' + user.email : '';
   $('cloudRequestAccount').disabled = busy || !user;
 }

@@ -50,3 +50,13 @@ input::-webkit-date-and-time-value{text-align:left;min-height:1.5em}
  #toast{bottom:calc(85px + env(safe-area-inset-bottom,0px));z-index:11}
  main{padding-top:12px}body>header{height:64px}.brand{font-size:28px}
 }
+
+/* Keep the account page focused on one action at a time. */
+#cloudAuthForms>.actions{margin-top:0;display:grid;grid-template-columns:1fr 1fr}
+#cloudAuthIntro{font-size:15px;color:var(--muted);margin:16px 0}
+#cloudAccount form>button.primary{width:100%}
+#cloudStatus:empty{display:none}
+#cloudSignedIn>details{border-top:1px solid var(--line);margin-top:16px}
+#accountSupport,#accountPrivacy{padding-top:8px;padding-bottom:8px}
+#accountSupport[open],#accountPrivacy[open]{padding-bottom:18px}
+#accountSupport>summary,#accountPrivacy>summary{min-height:48px}
