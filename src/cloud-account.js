@@ -66,7 +66,7 @@ $('cloudChangeEmail').onclick=()=>{pendingEmail='';$('cloudCode').value='';statu
 async function sendCode(){
  const email=pendingEmail||$('cloudEmail').value.trim().toLowerCase();
  const {error}=await client.auth.signInWithOtp({email,options:{shouldCreateUser:authMode==='create'}});
- if(error){reportFailure('email_request_failed');throw Error(error.status===429?'Please wait a minute before requesting another code.':'We could not send a verification code. Check your email address and try again.');}
+ if(error){reportFailure('email_request_failed');throw Error(error.status===429?'Please wait a minute before requesting another code.':(!error.status||error.name==='AuthRetryableFetchError')?'The account service could not be reached. Check your connection or try again later. Your local trips are still available.':error.status>=500?'The email service is temporarily unavailable. Please try again later.':'We could not send a verification code. Check your email address and try again.');}
  pendingEmail=email;$('cloudCodeDestination').textContent='Enter the code sent to '+email+'.';
  status.textContent='Check your inbox and spam folder. Codes expire after 10 minutes.';
 }

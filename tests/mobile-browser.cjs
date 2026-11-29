@@ -13,6 +13,20 @@ for(const engine of [chromium,webkit]){
  await page.fill('#origin','Atlanta');await page.fill('#destination','Orlando');await page.fill('#pay','2000');await page.fill('#miles','400');await page.click('#tripForm button[type="submit"]');await page.click('#saveTrip');
  for(const width of [320,375,390,430,768,1024,1440]){
   await page.setViewportSize({width,height:900});
+  if(width<=790){
+   for(const id of ['plan','saved','account']){
+    const target=page.locator('nav [data-tab="'+id+'"]');await target.click();
+    assert(await page.locator('#'+id).isVisible());
+    const box=await target.boundingBox();assert(box.x>=0&&box.x+box.width<=width&&box.height>=44&&box.y+box.height<=900);
+   }
+   for(const id of ['dashboard','connections','settings','business']){
+    await page.click('#moreNavigation');assert.equal(await page.getAttribute('#moreNavigation','aria-expanded'),'true');
+    await page.click('nav [data-tab="'+id+'"]');assert(await page.locator('#'+id).isVisible());
+    assert.equal(await page.getAttribute('#moreNavigation','aria-expanded'),'false');assert.equal(await page.locator('#extraNavigation').isVisible(),false);
+   }
+   await page.click('#moreNavigation');await page.keyboard.press('Escape');assert.equal(await page.getAttribute('#moreNavigation','aria-expanded'),'false');
+   assert(await page.locator('nav').evaluate(e=>e.scrollWidth<=e.clientWidth));
+  }
   for(const tab of ['plan','connections','saved','dashboard','settings','business','account']){
    await page.evaluate(id=>window.tab(id),tab);
    await page.evaluate(()=>{document.querySelectorAll('.page:not([hidden]) details').forEach(x=>x.open=true);if(!document.querySelector('#plan').hidden)document.querySelector('#rateconReview').hidden=false;});
