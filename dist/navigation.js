@@ -1,12 +1,13 @@
 (()=>{
- const more=document.getElementById('moreNavigation'),extra=document.getElementById('extraNavigation');
- function close(){extra.classList.remove('is-open');more.setAttribute('aria-expanded','false');}
- more.addEventListener('click',()=>{const open=extra.classList.toggle('is-open');more.setAttribute('aria-expanded',String(open));});
+ const parents={settings:'account',business:'dashboard'};
  window.updateNavigation=id=>{
-  close();more.classList.toggle('active',!!extra.querySelector('[data-tab="'+id+'"]'));
-  document.querySelectorAll('nav [data-tab]').forEach(button=>{if(button.dataset.tab===id)button.setAttribute('aria-current','page');else button.removeAttribute('aria-current');});
+  const destination=parents[id]||id;
+  document.querySelectorAll('nav [data-tab]').forEach(button=>{
+   const active=button.dataset.tab===destination;
+   button.classList.toggle('active',active);
+   if(active)button.setAttribute('aria-current',id===destination?'page':'location');
+   else button.removeAttribute('aria-current');
+  });
  };
- document.addEventListener('keydown',event=>{if(event.key==='Escape'&&extra.classList.contains('is-open')){close();more.focus();}});
- document.addEventListener('click',event=>{if(!event.target.closest('nav'))close();});
- updateNavigation(document.querySelector('.page:not([hidden])')?.id||'plan');
+ window.updateNavigation(document.querySelector('.page:not([hidden])')?.id||'plan');
 })();

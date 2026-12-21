@@ -308,3 +308,95 @@ footer{margin-top:28px;align-items:center}
  .layout>aside,body>header{display:none}
  .result,.result .metrics>div{background:white!important;box-shadow:none;border-color:#ccc}
 }
+
+/* Five destinations; secondary settings stay inside their related sections. */
+.nav-earnings::before{content:'';position:absolute;inset:1px;border-left:1.8px solid currentColor;border-bottom:1.8px solid currentColor;border-radius:0 0 0 3px}
+.nav-earnings::after{content:'';position:absolute;bottom:4px;left:5px;width:3px;height:7px;background:currentColor;border-radius:1px;box-shadow:5px -4px currentColor,10px -8px currentColor}
+.nav-fuel::before{content:'';position:absolute;left:1px;bottom:1px;width:12px;height:20px;border:1.8px solid currentColor;border-radius:4px 4px 2px 2px}
+.nav-fuel::after{content:'';position:absolute;left:15px;top:7px;width:5px;height:13px;border-right:1.8px solid currentColor;border-bottom:1.8px solid currentColor;border-radius:0 0 4px 0}
+.back-link{display:inline-flex;align-items:center;min-height:44px;background:transparent;padding:8px 4px;color:var(--ink);margin-bottom:6px}
+.back-link:hover{background:#eaf0f4}
+.settings-group{padding:4px 18px}
+.section-link,.appearance-row{display:flex;align-items:center;justify-content:space-between;gap:16px;width:100%;min-height:56px;margin:0;padding:10px 0}
+.section-link{background:transparent;font-size:1rem;text-align:left;border-bottom:1px solid var(--line);border-radius:0}
+.section-link>span:last-child{font-size:1.5rem;color:var(--muted)}
+.appearance-row select{width:auto;max-width:54%;margin:0;padding:8px 12px;min-height:44px}
+#dashboard .page-heading h1{margin:0}
+@media(max-width:790px){
+ nav{grid-template-columns:repeat(5,minmax(0,1fr));gap:3px}
+ nav>button{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:5px;font-size:.8125rem;min-height:60px;padding-inline:1px}
+ .layout>aside{padding-inline:5px}
+}
+@media(max-width:359px){
+ nav>button{font-size:.75rem}
+ .layout>aside{padding-inline:3px}
+}
+
+/* Adaptive appearance: choose Light, Dark, or the device's system setting. */
+html[data-theme="dark"]{
+ color-scheme:dark;
+ --paper:#111d28;
+ --surface:#1c2934;
+ --line:#405465;
+ --muted:#c1ced9;
+ --control-border:#8295a4;
+ --shadow-card:0 6px 24px rgba(0,0,0,.15);
+}
+html[data-theme="dark"] body{color:#edf3f8}
+html[data-theme="dark"] input,html[data-theme="dark"] select,html[data-theme="dark"] textarea{
+ background:#14212c;color:#edf3f8;border-color:var(--control-border);
+}
+html[data-theme="dark"] input::placeholder,html[data-theme="dark"] textarea::placeholder{color:#b2c2cf}
+html[data-theme="dark"] button{background:#304657;color:#edf3f8}
+html[data-theme="dark"] .primary,html[data-theme="dark"] .complete-trip-button,html[data-theme="dark"] .result button,
+html[data-theme="dark"] [data-product][aria-pressed=true],html[data-theme="dark"] #cloudAuthForms>.actions button[aria-pressed=true]{
+ background:var(--amber);color:#17232e;
+}
+html[data-theme="dark"] .primary:hover,html[data-theme="dark"] .complete-trip-button:hover{background:#ffd17d}
+html[data-theme="dark"] .text-button,html[data-theme="dark"] .back-link,html[data-theme="dark"] .section-link{background:transparent;color:#edf3f8}
+html[data-theme="dark"] .back-link:hover,html[data-theme="dark"] .secondary-action:hover{background:#304657}
+html[data-theme="dark"] .secondary-action{background:#223746;color:#edf3f8;border-color:#8295a4}
+html[data-theme="dark"] .pill{background:#304657;color:#e8eff5}
+html[data-theme="dark"] .eyebrow{color:#c1ced9}
+html[data-theme="dark"] .result .eyebrow{color:#e1bf80}
+html[data-theme="dark"] .hint,html[data-theme="dark"] small,html[data-theme="dark"] footer{color:#c1ced9}
+html[data-theme="dark"] #uploadPanel,html[data-theme="dark"] .upload-callout,html[data-theme="dark"] .upload-zone{background:#3d3020;border-color:#c4a069;color:#fff0d2}
+html[data-theme="dark"] #uploadPanel>summary,html[data-theme="dark"] .upload-callout small{color:#fff0d2}
+html[data-theme="dark"] #uploadPanel>summary::after{border-color:#ffcb67}
+html[data-theme="dark"] #tripForm .target-question{background:#223746;border-color:#405465}
+html[data-theme="dark"] #rateconText{background:#14212c;color:#edf3f8}
+html[data-theme="dark"] .transaction header{background:transparent;color:#edf3f8}
+html[data-theme="dark"] .positive-value{color:#a9f2c9}
+html[data-theme="dark"] .negative-value,html[data-theme="dark"] .actual-status{color:#ffc2bc}
+html[data-theme="dark"] #cloudAuthForms>.actions{background:#14212c}
+html[data-theme="dark"] #cloudAuthForms>.actions button:not([aria-pressed=true]){background:transparent;color:#edf3f8}
+html[data-theme="dark"] .result .result-secondary{background:transparent;color:#fff}
+html[data-theme="dark"] .result .result-secondary:hover{background:#344958}
+html[data-theme="dark"] .result button:disabled{background:#d9f4e5;color:#18553a}
+html[data-theme="dark"] nav button{background:transparent;color:#dfe7ee}
+html[data-theme="dark"] nav button:hover{background:#304657}
+html[data-theme="dark"] nav button.active{background:var(--amber);color:#17232e}
+html[data-theme="dark"] button:focus-visible,html[data-theme="dark"] a:focus-visible,html[data-theme="dark"] summary:focus-visible{outline-color:#ffcb67}
+html[data-theme="dark"] input:focus,html[data-theme="dark"] select:focus-visible,html[data-theme="dark"] textarea:focus-visible{outline-color:#ffcb67}
+@media(max-width:790px){
+ html[data-theme="dark"] .layout>aside{background:#1c2934;border-color:#405465;box-shadow:0 -6px 26px #0005}
+ html[data-theme="dark"] nav>button.active{background:#4a3820;color:#ffcb67}
+}
+@media print{
+ html[data-theme="dark"]{color-scheme:light}
+ html[data-theme="dark"] body{background:white;color:black}
+}
+
+/* Native-feeling system typography; retain the Barlow brand wordmark. */
+body,input,select,textarea,h1,h2,h3,.amount{font-family:system-ui,-apple-system,'Barlow',sans-serif}
+body{font-size:1rem}
+h1{font-weight:700;letter-spacing:-.8px}
+h2,h3{font-weight:650}
+.result .amount{font-weight:700;font-variant-numeric:tabular-nums}
+.result-breakdown{margin-top:14px;border-top:1px solid #475e72}
+.result-breakdown>summary{min-height:48px;padding:12px 0;color:#edf3f8;font-weight:650;cursor:pointer}
+.result-breakdown[open] .breakdown{margin:0;border:0;padding-top:0}
+@media(max-width:790px){
+ .result .amount{font-size:clamp(32px,10vw,47px)}
+ nav>button{font-size:.75rem}
+}

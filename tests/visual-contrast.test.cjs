@@ -33,15 +33,19 @@ test('field outline contrasts with interior and surrounding backgrounds',()=>{
 });
 test('modern navigation retains readable text, meaningful icons, and the same destinations',()=>{
  const html=fs.readFileSync('dist/index.html','utf8');
- for(const [id,icon,label] of [['plan','calculate','Calculate'],['saved','trips','Trips'],['account','account','Account']]){
+ for(const [id,icon,label] of [['plan','calculate','Calculate'],['saved','trips','Trips'],['dashboard','earnings','Earnings'],['connections','fuel','Fuel'],['account','account','Account']]){
   assert.match(html,new RegExp('data-tab="'+id+'"[^>]*><span aria-hidden="true" class="nav-icon nav-'+icon+'"></span>'));
   assert.ok(html.includes('<span class="mobile-label">'+label+'</span>'));
  }
- assert.match(html,/id="moreNavigation"[^>]*aria-expanded="false"[^>]*aria-controls="extraNavigation"/);
- assert.match(css,/nav>button,#moreNavigation\{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:5px;min-height:60px/);
+ assert.doesNotMatch(html,/id="moreNavigation"|id="extraNavigation"/);
+ assert.match(html,/data-go="settings"/);assert.match(html,/data-go="business"/);
+ assert.match(css,/grid-template-columns:repeat\(5,minmax\(0,1fr\)\)/);
+ assert.match(css,/nav>button\{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:5px;font-size:\.8125rem;min-height:60px/);
  assert.ok(ratio('52616d','ffffff')>=4.5,'inactive bottom navigation');
  assert.ok(ratio('17232e','fff0d2')>=4.5,'active bottom navigation');
  assert.ok(ratio('c3d1dd','2e4355')>=4.5,'metric card helper text');
  assert.ok(ratio('ffffff','2e4355')>=4.5,'metric card heading');
  assert.ok(ratio('17232e','ffbd45')>=4.5,'brand icon');
+ for(const [fg,bg] of [['edf3f8','1c2934'],['c1ced9','1c2934'],['b2c2cf','14212c'],['ffcb67','4a3820'],['fff0d2','3d3020']])assert.ok(ratio(fg,bg)>=4.5,'dark appearance text contrast');
+ assert.ok(ratio('8295a4','14212c')>=3,'dark field border contrast');
 });

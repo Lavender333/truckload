@@ -18,18 +18,20 @@ for(const engine of [chromium,webkit]){
  for(const width of [320,375,390,430,768,1024,1440]){
   await page.setViewportSize({width,height:900});
   if(width<=790){
-   for(const id of ['plan','saved','account']){
+   for(const id of ['plan','saved','dashboard','connections','account']){
     const target=page.locator('nav [data-tab="'+id+'"]');await target.click();
     assert(await page.locator('#'+id).isVisible());
     assert(await target.locator('.nav-icon').isVisible());assert.equal(await target.getAttribute('aria-current'),'page');
     const box=await target.boundingBox();assert(box.x>=0&&box.x+box.width<=width&&box.height>=44&&box.y+box.height<=900);
    }
-   for(const id of ['dashboard','connections','settings','business']){
-    await page.click('#moreNavigation');assert.equal(await page.getAttribute('#moreNavigation','aria-expanded'),'true');
-    await page.click('nav [data-tab="'+id+'"]');assert(await page.locator('#'+id).isVisible());
-    assert.equal(await page.getAttribute('#moreNavigation','aria-expanded'),'false');assert.equal(await page.locator('#extraNavigation').isVisible(),false);
-   }
-   await page.click('#moreNavigation');await page.keyboard.press('Escape');assert.equal(await page.getAttribute('#moreNavigation','aria-expanded'),'false');
+   await page.click('nav [data-tab="dashboard"]');await page.click('[data-go="business"]');assert(await page.locator('#business').isVisible());
+   assert.equal(await page.getAttribute('nav [data-tab="dashboard"]','aria-current'),'location');
+   await page.click('#business [data-go="dashboard"]');assert(await page.locator('#dashboard').isVisible());
+   await page.click('nav [data-tab="account"]');await page.click('[data-go="settings"]');assert(await page.locator('#settings').isVisible());
+   assert.equal(await page.getAttribute('nav [data-tab="account"]','aria-current'),'location');
+   await page.click('#settings [data-go="account"]');assert(await page.locator('#account').isVisible());
+   await page.selectOption('#appearanceChoice','dark');assert.equal(await page.getAttribute('html','data-theme'),'dark');
+   await page.selectOption('#appearanceChoice','light');assert.equal(await page.getAttribute('html','data-theme'),'light');
    assert(await page.locator('nav').evaluate(e=>e.scrollWidth<=e.clientWidth));
   }
   for(const tab of ['plan','connections','saved','dashboard','settings','business','account']){
