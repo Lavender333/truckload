@@ -14,7 +14,7 @@ window.closeTruckloadDocumentStorage=async function(){
 };
 function fileURL(doc){const u=URL.createObjectURL(doc.blob);rateconURLs.push(u);return u;}
 function openDocument(doc){const a=document.createElement('a');a.href=fileURL(doc);a.target='_blank';a.rel='noopener';a.click();}
-window.setActiveRatecon=function(id,name){window.activeRateconId=id;$('activeRateconLabel').textContent=id?`Attached: ${name||rateconDocs.find(d=>d.id===id)?.name||'Rate confirmation'}`:'PDF or photo · attach it to your estimate';$('detachRatecon').hidden=!id;};$('detachRatecon').onclick=()=>{window.setActiveRatecon(null);markFormChanged($('tripForm'));};
+window.setActiveRatecon=function(id,name){window.activeRateconId=id;$('attachedRatecon').hidden=!id;$('activeRateconLabel').textContent=id?`Attached: ${name||rateconDocs.find(d=>d.id===id)?.name||'Rate confirmation'}`:'PDF or photo · attach it to your estimate';$('detachRatecon').hidden=!id;};$('detachRatecon').onclick=()=>{window.setActiveRatecon(null);markFormChanged($('tripForm'));if(last)calculate();};
 let readingController=null;
 function setReading(active){$('rateconFile').disabled=active;$('cancelRateconRead').hidden=!active;$('retryRateconRead').disabled=active;$('tripForm').querySelector('button[type="submit"]').disabled=active;}
 $('cancelRateconRead').onclick=()=>readingController?.abort();

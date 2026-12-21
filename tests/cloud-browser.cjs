@@ -42,9 +42,11 @@ const jwt=[{alg:'HS256',typ:'JWT'},{sub:user.id,role:'authenticated',exp:Math.fl
  assert.equal(uploads,0);
  await page.click('#cloudSave');await page.waitForFunction(()=>document.querySelector('#cloudStatus').textContent.includes('Confirm the backup'));assert.equal(uploads,0);
  await page.evaluate(()=>{localStorage.setItem('sagi-trips','[{"id":"local-trip"}]');localStorage.setItem('truckload-business-expenses','[{"amount":25}]');});
+ await page.locator('#cloudSignedIn > details:first-of-type > summary').click();
  await page.check('#cloudConsent');await page.click('#cloudSave');await page.waitForFunction(()=>document.querySelector('#cloudStatus').textContent.includes('Cloud backup saved'));
  assert.equal(uploads,1);assert(backup.payload.records['truckload-business-expenses']);
  // Download must contain the saved records; cancel must perform no upload.
+ await page.locator('#cloudBackupOptions > summary').click();
  const downloaded=page.waitForEvent('download');await page.click('#cloudDownload');const file=await downloaded;
  const saved=JSON.parse(require('node:fs').readFileSync(await file.path(),'utf8'));assert.equal(saved.records['sagi-trips'],'[{"id":"local-trip"}]');
  cancel=true;await page.click('#cloudSave');await page.waitForFunction(()=>!document.querySelector('#cloudSave').disabled);assert.equal(uploads,1);cancel=false;
@@ -59,6 +61,7 @@ const jwt=[{alg:'HS256',typ:'JWT'},{sub:user.id,role:'authenticated',exp:Math.fl
  await page.click('#cloudSignOut');await page.waitForFunction(()=>document.querySelector('#cloudStatus').textContent.includes('Signed out.'));assert(await page.evaluate(()=>localStorage.getItem('sagi-trips')));await signIn();
  // Restore onto empty storage, then verify records survive reload and session does not.
  await page.evaluate(()=>window.TruckloadBackup.keys.forEach(k=>localStorage.removeItem(k)));
+ await page.locator('#cloudSignedIn > details').first().evaluate(el=>el.open=true);await page.locator('#cloudBackupOptions').evaluate(el=>el.open=true);
  await page.click('#cloudRestore');await page.waitForFunction(()=>document.querySelector('#cloudSignedIn').hidden);
  assert.equal(await page.evaluate(()=>JSON.parse(localStorage.getItem('sagi-trips'))[0].id),'local-trip');await page.evaluate(()=>tab('account'));await signIn();
  await page.locator('#cloudDeletion summary').click();await page.click('#cloudRequestAccount');await page.waitForFunction(()=>document.querySelector('#cloudStatus').textContent.includes('Confirm that'));assert(backup);await page.check('#cloudRequestConfirm');

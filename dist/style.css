@@ -117,3 +117,27 @@ details[open]>.complete-trip-button::after{content:' ▴'}
 }
 
 .result-status+small{display:block}
+
+/* iPhone-first calculator: essential numbers first, optional fields under details. */
+#uploadPanel>summary{font-weight:750;color:var(--ink);min-height:48px;display:flex;align-items:center;gap:8px}
+#uploadPanel>summary::before{content:'↑';font-size:20px;color:#805000}
+#uploadPanel>summary::-webkit-details-marker{display:none}
+#uploadPanel{background:#fff8e9;border-color:#bd934b;padding-top:3px;padding-bottom:3px}
+#uploadPanel[open]{padding-bottom:14px}
+#attachedRatecon{margin-bottom:16px}
+#tripForm .target-question{margin-top:4px;margin-bottom:10px;padding:12px;font-size:16px}
+#tripForm .target-question input{max-width:none}
+#tripForm details>summary{min-height:48px;border-top:1px solid var(--line)}
+.result button:disabled{background:#d9f4e5;color:#18553a;opacity:1;cursor:default;box-shadow:none}
+.result .result-secondary{background:transparent;color:#fff;border:1px solid #8398a8;margin-top:10px}
+.result .result-secondary:hover{background:#344958}
+@media(min-width:360px) and (max-width:790px){
+ #tripForm .load-essentials{grid-template-columns:repeat(2,minmax(0,1fr));gap:0 12px;align-items:end}
+}
+@media(max-width:790px){
+ #plan h1{font-size:32px;margin-bottom:14px}
+ #tripForm .card-title{margin-bottom:10px}
+ #tripForm .card-title h2{font-size:22px}
+ #tripForm>label{margin-bottom:10px}
+ #uploadPanel{margin-bottom:12px}
+}
