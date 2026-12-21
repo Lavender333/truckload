@@ -21,6 +21,7 @@ for(const engine of [chromium,webkit]){
    for(const id of ['plan','saved','account']){
     const target=page.locator('nav [data-tab="'+id+'"]');await target.click();
     assert(await page.locator('#'+id).isVisible());
+    assert(await target.locator('.nav-icon').isVisible());assert.equal(await target.getAttribute('aria-current'),'page');
     const box=await target.boundingBox();assert(box.x>=0&&box.x+box.width<=width&&box.height>=44&&box.y+box.height<=900);
    }
    for(const id of ['dashboard','connections','settings','business']){
