@@ -16,6 +16,10 @@ Know your numbers before accepting a load. Truckload helps drivers and small tru
 
 **Important:** The current test build saves records locally. Optional verified-email accounts support manual record backups; PDFs and photos stay on the device. Automatic multi-device sync, Apple/Google login, live fuel-provider connections and paid subscriptions are not available yet. Do not advertise them in the submitted listing.
 
+## Paid listing copy — use only after verified implementation
+
+Truckload is a subscription-based professional tool. Eligible new monthly subscribers can try the complete app free for one month, then pay the StoreKit-displayed monthly price (US launch target $4.99/month) with automatic renewal unless canceled. An annual option is available separately (US launch target $49.99/year). Subscription is required to use the calculator and operational features. View and export previously saved records when access ends.
+
 ## Support and privacy URLs
 Support: https://lavender333.github.io/truckload/dist/ (Account → Help & feedback)
 Privacy: https://lavender333.github.io/truckload/dist/privacy.html

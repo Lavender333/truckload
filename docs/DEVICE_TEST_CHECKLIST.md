@@ -23,14 +23,14 @@ Release decision: BLOCKED until backend-dependent requirements and subscription 
 
 ## Customer experience acceptance — iPhone first
 
-- [ ] A new driver lands directly on Check numbers first, without sign-up, a paywall, or an analytics prompt.
+- [ ] In the current development beta, a new driver lands directly on Check numbers first without sign-up or a paywall. In the paid launch, the customer sees a brief value proposition, then signs in and explicitly confirms the trial or plan; no permanent free calculator or analytics prompt.
 - [ ] Upload a rate confirmation or enter the essential load fields manually; optional fields are easy to find but do not block a quick estimate.
 - [ ] Enter prices and miles with the numeric keyboard. An invalid field inside a collapsed section opens that section and can be corrected.
 - [ ] Estimate shows Profit, Break-even or Loss in words as well as color; verify fuel defaults and lumper warning contrast.
 - [ ] Tap Save this estimate twice rapidly: only one record is created for that estimate. View saved trips goes directly to Trips.
 - [ ] Complete a trip later, check positive and loss results, and verify all saved data survives reopening.
 - [ ] For the paid launch only: sign in with Apple without a separate password, securely stay signed in on relaunch, and sync records when online. Confirm an intentional sign-out hides the account's private records; existing guest records are never silently uploaded.
-- [ ] For the paid launch only: start the eligible one-month trial explicitly; show the verified $4.99/month renewal price and cancellation terms. Annual billing ($49.99/year) is a separate choice. Free calculator remains available without an account.
-- [ ] For the paid launch only: restore a subscription and account records on another iPhone; verify cancel/expiration, account deletion, no loss of existing trip records, and no silent overwrite or duplicate uploads.
+- [ ] For the paid launch only: start the eligible one-month trial explicitly; show the verified $4.99/month renewal price and cancellation terms. Annual billing ($49.99/year) is a separate choice. The entire app is unlocked during a verified active trial/subscription only. Sign-in alone does not start billing.
+- [ ] For the paid launch only: restore a subscription and account records on another iPhone; verify cancel/expiration, account deletion, no loss of existing trip records, and no silent overwrite or duplicate uploads. Expired customers can view and export past records, but cannot calculate, scan, or create/edit trips. Test that the old website does not offer unrestricted free feature access after launch.
 
 The first six checks apply to the current beta; the final three require native authentication, account sync and StoreKit implementation and cannot be marked complete yet.

@@ -40,7 +40,7 @@ The in-app account-deletion request must be tested through completion, including
 
 ## 4. Paid public release gate
 
-The beta is not the final paid app. Before submitting the paid version:
+The beta is not the final paid app. Public launch will require an active subscription or eligible trial for all operational tools, including the calculator. Customers whose access expires can view/export existing records and manage their account. Transition the unrestricted website beta to a marketing/download page with a secure legacy data recovery path. Before submitting the paid version:
 
 - Complete automatic secure per-account storage and sync with safe legacy record migration and document handling.
 - Implement Sign in with Apple, optional Google/email sign-in, secure session persistence and sign-out isolation.
