@@ -6,4 +6,4 @@ const fields={pay:1900,miles:320,origin:'Atlanta, GA',destination:'Orlando, FL',
 context.showRatecon({fields,type:'application/pdf',note:'Review',text:'Example'});for(const [k,v] of Object.entries(fields))assert.equal(elements[k].value,v);assert.equal(elements.rateconReview.hidden,false);assert.equal(elements.loadDetails.open,true);
 context.showRatecon({fields:{pay:500},type:'application/pdf',note:'Partial scan',text:'Example'});assert.equal(elements.pay.value,500);assert.equal(elements.origin.value,'');console.log('PASS: every extracted field maps to an existing review input; panel visible; partial reads clear stale values; single trip form populated without an apply step.');
 
-assert.doesNotMatch(html,/id="rc_|id="rateconForm"|id="example"/);assert.match(script,/showRatecon\(updated\);calculate\(\)/);
+assert.doesNotMatch(html,/id="rc_|id="rateconForm"|id="example"/);assert.match(script,/showRatecon\(updated\);markFormChanged\(\$\('tripForm'\)\);updateAssumptions\(\);calculate\(\)/);

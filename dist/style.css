@@ -60,3 +60,60 @@ input::-webkit-date-and-time-value{text-align:left;min-height:1.5em}
 #accountSupport,#accountPrivacy{padding-top:8px;padding-bottom:8px}
 #accountSupport[open],#accountPrivacy[open]{padding-bottom:18px}
 #accountSupport>summary,#accountPrivacy>summary{min-height:48px}
+
+/* Readability and status improvements; existing wording and brand retained. */
+h1{font-size:clamp(32px,3.3vw,46px);line-height:1.15;margin:4px 0 22px}
+h2{line-height:1.25}
+h3{line-height:1.3}
+main{padding-top:30px}
+label{font-size:16px;line-height:1.4;margin-bottom:14px}
+label small{display:block;margin-top:6px;line-height:1.45}
+input,select,textarea{font-size:16px}
+.card-title{margin-bottom:16px}
+.card{padding:22px}
+#uploadPanel{padding-top:12px;padding-bottom:12px}
+#uploadPanel[open]{padding-bottom:20px}
+#uploadPanel .card{margin-bottom:12px}
+.result{scroll-margin-top:16px}
+.result h2{font-size:32px;margin:18px 0 14px}
+.result .note{color:#533607;background:#fff0d2;border-color:#b9770b}
+.result .note b{color:#533607}
+.result .positive-amount{color:#a9f2c9}
+.result .loss-amount{color:#ffc2bc}
+.result .goal-met{background:#174c3c;border-color:#70bda3}
+.result .goal-met b{color:#c3f6dd}
+.result .goal-loss{background:#632e2e;border-color:#e7a09a}
+.result .goal-loss b{color:#ffceca}
+.result .goal-warning{background:#573b20;border-color:#dbab62}
+.result .goal-warning b{color:#ffe0b5}
+.result .breakdown .row{padding:5px 0}
+.result-status,.trip-status{display:inline-block;padding:4px 10px;border-radius:5px;font-size:14px;font-weight:700;line-height:1.45}
+.result-status{margin:0 0 8px}
+.result-status.positive,.trip-status.completed,.trip-status.positive{background:#d9f4e5;color:#18553a}
+.result-status.loss,.trip-status.loss{background:#fce5e2;color:#8d271d}
+.result-status.neutral,.trip-status.estimate,.trip-status.neutral{background:#e5ebf0;color:#354858}
+.trip-status.pending{background:#fff0d2;color:#674200}
+.trip-statuses{display:flex;flex-wrap:wrap;gap:8px;margin:12px 0}
+.complete-trip-button{display:block;list-style:none;background:var(--amber);color:var(--ink);border-radius:6px;min-height:48px;padding:12px 16px!important;text-align:center;font-weight:750;cursor:pointer;box-shadow:0 2px 0 #c08626}
+.complete-trip-button::-webkit-details-marker{display:none}
+.complete-trip-button::after{content:' ▾'}
+details[open]>.complete-trip-button::after{content:' ▴'}
+.complete-trip-button:hover{background:#ffd17d}
+.negative-value{color:#8d271d}
+.positive-value{color:#18553a}
+.draft-notice{border-left:3px solid #be7905;background:#fff0d2;color:#624208;padding:8px 12px;border-radius:4px;font-size:14px;margin:12px 0 0}
+.draft-notice.saved-notice{background:#d9f4e5;color:#18553a;border-color:#37845e}
+.account-notice{padding:16px 22px}
+.account-notice p{margin:0 0 6px}
+.account-notice ul{margin:0;padding-left:20px}
+.account-notice li{margin-top:6px}
+@media(max-width:790px){
+ h1{font-size:36px}
+ main{padding-top:12px}
+ .card,.trip-card,.result{padding:16px}
+ .result h2{font-size:30px}
+ label{font-size:16px}
+ .target-question{font-size:17px}
+}
+
+.result-status+small{display:block}

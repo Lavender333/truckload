@@ -11,6 +11,9 @@ for(const engine of [chromium,webkit]){
  assert.equal(await page.evaluate(()=>localStorage.getItem('truckload-analytics-consent-v1')),'denied');
  assert.equal(await page.evaluate(()=>!!window.__truckloadGtmLoaded),false);
  await page.fill('#origin','Atlanta');await page.fill('#destination','Orlando');await page.fill('#pay','2000');await page.fill('#miles','400');await page.click('#tripForm button[type="submit"]');await page.click('#saveTrip');
+ assert.match(await page.textContent('#result'),/Profit/);
+ await page.evaluate(()=>tab('saved'));assert.equal(await page.locator('.trip-status.estimate').textContent(),'Estimate');assert.equal(await page.locator('.trip-status.pending').textContent(),'Expenses Pending');assert(await page.getByText('Complete Trip & Enter Actual Expenses',{exact:true}).isVisible());
+ await page.evaluate(()=>tab('account'));assert.match(await page.textContent('.account-notice'),/No account is required/);
  for(const width of [320,375,390,430,768,1024,1440]){
   await page.setViewportSize({width,height:900});
   if(width<=790){

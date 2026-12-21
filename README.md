@@ -75,3 +75,7 @@ Email sign-in and explicit private cloud backup are implemented on the backend f
 ## Administration
 
 [Admin dashboard](https://lavender333.github.io/truckload/dist/admin.html): sign in with the authorized owner account to review cloud-removal requests. Customer actions submit requests without immediate permanent deletion. [Operations and fulfillment requirements](docs/ADMIN-DASHBOARD.md).
+
+## Trip status and accessibility
+
+The original customer-facing field names and navigation are retained. Saved trips now show Estimate, Expenses Pending, Completed, and Loss text labels with contrasting colors; the completion control opens actual expenses. The calculator identifies the $3.50 diesel and 6.5 MPG defaults and uses green Profit, gray Break-even, red Loss and amber warning states. Unsaved form edits trigger a notice and browser-close warning. The Account page explains local storage, optional manual cloud backup, and retention of original documents. Calculation formulas, document extraction, and existing storage keys are unchanged.
