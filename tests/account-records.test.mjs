@@ -1,0 +1,51 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {readFile} from 'node:fs/promises';
+import {PGlite} from '@electric-sql/pglite';
+import {reconcile,recordKey,accountTrip} from '../src/account-sync.mjs';
+const a='11111111-1111-4111-8111-111111111111',b='22222222-2222-4222-8222-222222222222';
+const key=recordKey('trip','1');
+const row=(payload,revision=1,owner=a,id='1')=>({user_id:owner,kind:'trip',record_id:id,payload,revision,deleted:payload===null});
+const plan=(base,local,remote)=>reconcile({owner:a,base,local:new Map(local),remote});
+test('sync plans independent changes, detects conflicts and preserves tombstones',()=>{
+  const original=row({pay:100}), updated=row({pay:200},2), other=row({pay:500},1,a,'2');
+  const p=plan([original],[[key,{pay:300}]],[original,other]);
+  assert.deepEqual(p.writes,[{p_kind:'trip',p_record_id:'1',p_payload:{pay:300},p_deleted:false,p_expected_revision:1}]);
+  assert.deepEqual(p.downloads,[{key:recordKey('trip','2'),payload:{pay:500}}]);
+  assert.equal(plan([original],[[key,{pay:300}]],[updated]).conflicts.length,1);
+  assert.deepEqual(plan([original],[[key,{pay:100}]],[row(null,2)]).downloads,[{key,payload:null}]);
+  assert.equal(plan([],[[key,{pay:100}]],[row(null,2)]).conflicts.length,1);
+  assert.equal(plan([original],[],[original]).writes[0].p_deleted,true);
+  assert.throws(()=>plan([original],[],[]),/incomplete/);
+  assert.throws(()=>plan([],[],[row({pay:100},1,b)]),/Unexpected/);
+  assert.deepEqual(accountTrip({rateconId:'device-only',pay:1}),{pay:1});
+});
+test('account record SQL isolates owners, requires revision match, retains tombstones and cascades deletion',async()=>{
+ const db=new PGlite();
+ try {
+  await db.exec(`create role anon; create role authenticated; create schema auth;
+   create table auth.users(id uuid primary key);
+   create function auth.uid() returns uuid language sql stable as $$ select nullif(current_setting('request.jwt.claim.sub',true),'')::uuid $$;
+   grant usage on schema public,auth to anon,authenticated;
+   insert into auth.users values ('${a}'),('${b}');`);
+  await db.exec(await readFile(new URL('../supabase/migrations/20261221151122_account_record_sync.sql',import.meta.url),'utf8'));
+  const write=(owner,rev,payload,del=false)=>db.query('select * from public.write_driver_record($1,\'trip\',\'1\',$2,$3,$4)',[owner,payload===null?null:JSON.stringify(payload),del,rev]);
+  await db.exec('set role anon');
+  await assert.rejects(write(a,0,{pay:1}),/permission denied/);
+  await db.exec(`reset role;set role authenticated;select set_config('request.jwt.claim.sub','${a}',false)`);
+  await assert.rejects(write(b,0,{pay:1}),/Sign in required/);
+  assert.equal((await write(a,0,{pay:1})).rows[0].revision,1);
+  assert.equal((await write(a,0,{pay:2})).rows.length,0);
+  await assert.rejects(db.query('delete from public.driver_records'),/permission denied/);
+  assert.equal((await write(a,1,{pay:2})).rows[0].revision,2);
+  assert.equal((await write(a,1,{pay:3})).rows.length,0);
+  await db.exec(`select set_config('request.jwt.claim.sub','${b}',false)`);
+  assert.equal((await db.query('select * from public.driver_records')).rows.length,0);
+  await assert.rejects(write(a,2,{pay:3}),/Sign in required/);
+  await db.exec(`select set_config('request.jwt.claim.sub','${a}',false)`);
+  assert.equal((await write(a,2,null,true)).rows[0].deleted,true);
+  assert.equal((await write(a,0,{pay:3})).rows.length,0);
+  await db.exec(`reset role;delete from auth.users where id='${a}'`);
+  assert.equal((await db.query('select * from public.driver_records')).rows.length,0);
+ }finally{await db.close();}
+});
