@@ -1,0 +1,33 @@
+const {test}=require('node:test');
+const assert=require('node:assert/strict');
+const fs=require('node:fs');
+const css=fs.readFileSync('dist/style.css','utf8');
+function luminance(hex){
+ return [0,2,4].map(i=>parseInt(hex.slice(i,i+2),16)/255)
+  .map(c=>c<=.04045?c/12.92:((c+.055)/1.055)**2.4)
+  .reduce((sum,c,i)=>sum+c*[.2126,.7152,.0722][i],0);
+}
+function ratio(a,b){const [lo,hi]=[luminance(a),luminance(b)].sort((a,b)=>a-b);return (hi+.05)/(lo+.05)}
+test('Truckload key text and outcome status colors meet AA contrast targets',()=>{
+ const pairs=[
+  ['main text','17232e','ffffff'],['primary button','17232e','ffbd45'],
+  ['helper text','52616d','f2f4f6'],['placeholder','63717d','fbfcfe'],
+  ['navigation','dfe7ee','17232e'],['profit','18553a','d9f4e5'],
+  ['loss','8d271d','fce5e2'],['pending','674200','fff0d2'],
+  ['estimate/break-even','354858','e5ebf0'],['result warning','533607','fff0d2'],
+  ['profit amount','a9f2c9','213547'],['loss amount','ffc2bc','213547'],
+  ['result helper','c3d1dd','213547'],['result eyebrow','e1bf80','213547']
+ ];
+ for(const [label,fg,bg] of pairs){
+  assert.ok(css.includes('#'+fg),label+' foreground must exist');
+  assert.ok(css.includes('#'+bg)||bg==='ffffff',label+' background must exist');
+  assert.ok(ratio(fg,bg)>=4.5,label+' requires 4.5:1');
+ }
+});
+test('field outline contrasts with interior and surrounding backgrounds',()=>{
+ const border=css.match(/--control-border:#([0-9a-f]{6})/)?.[1];
+ assert.ok(border);
+ for(const bg of ['fbfcfe','f2f4f6','ffffff'])assert.ok(ratio(border,bg)>=3);
+ assert.match(css,/border:1px solid var\(--control-border\)/);
+ assert.match(css,/\.text-button\{min-height:44px\}/);
+});

@@ -141,3 +141,39 @@ details[open]>.complete-trip-button::after{content:' ▴'}
  #tripForm>label{margin-bottom:10px}
  #uploadPanel{margin-bottom:12px}
 }
+
+/* Readability in bright light: retain charcoal/gold branding and status colors. */
+:root{
+ --control-border:#687b8a;
+}
+body{font-size:1.0625rem;line-height:1.55}
+h2,h3{font-family:'Barlow',system-ui,-apple-system,sans-serif}
+input,select,textarea{
+ border:1px solid var(--control-border);
+ background:#fbfcfe;
+ color:var(--ink);
+ font-family:'Barlow',system-ui,-apple-system,sans-serif;
+ font-size:1.0625rem;
+ border-radius:6px;
+}
+textarea{padding:12px;line-height:1.5;resize:vertical}
+input::placeholder,textarea::placeholder{color:#63717d;opacity:1}
+label{font-size:1rem;font-weight:600}
+.hint,small,footer,.result small,.metrics small{font-size:.875rem;line-height:1.5}
+.check,.note,.draft-notice,.trip-status,.result-status{font-size:.9375rem}
+summary,button,.text-button{font-size:1rem}
+.text-button{min-height:44px}
+nav button{font-size:.9375rem}
+.pill,.eyebrow,.result .eyebrow{font-size:.8125rem;line-height:1.4}
+.result .breakdown .row{font-size:.9375rem}
+.trip-card .actions button{font-size:.9375rem}
+@media(max-width:790px){
+ nav>button{font-size:.875rem}
+ #tripForm .target-question{font-size:1rem}
+}
+@media(prefers-contrast:more){
+ input,select,textarea{border-width:2px;border-color:#354858}
+ .card,.trip-card{border-color:#687b8a}
+ .hint,small,footer{color:#354858}
+ .result small{color:#fff}
+}
