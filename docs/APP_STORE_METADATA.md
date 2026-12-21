@@ -14,10 +14,10 @@ Know your numbers before accepting a load. Truckload helps drivers and small tru
 - Review rate confirmations from PDFs or photos; verify scanned fields before saving.
 - Review weekly earnings and export records.
 
-**Important:** Current records are stored locally on the device. Cloud driver accounts, multi-device sync, live fuel-provider connections and Apple subscriptions are not available in this release.
+**Important:** The current test build saves records locally. Optional verified-email accounts support manual record backups; PDFs and photos stay on the device. Automatic multi-device sync, Apple/Google login, live fuel-provider connections and paid subscriptions are not available yet. Do not advertise them in the submitted listing.
 
 ## Support and privacy URLs
-Support: https://lavender333.github.io/truckload/dist/ (Account & privacy → Questions & feedback)
+Support: https://lavender333.github.io/truckload/dist/ (Account → Help & feedback)
 Privacy: https://lavender333.github.io/truckload/dist/privacy.html
 
 ## Before submission
