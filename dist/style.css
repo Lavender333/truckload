@@ -421,3 +421,10 @@ html[data-theme="dark"] #nativeWelcome .native-apple-button:hover{background:#e9
 #driverProfile{border-top:1px solid var(--line);border-bottom:1px solid var(--line);padding:18px 0;margin:12px 0}
 #driverProfile #profileStatus{font-weight:650}
 #driverProfile .hint{margin:12px 0 0}
+
+/* Decision notices stay readable without competing with the result itself. */
+.result .estimate-disclaimer{font-size:.875rem;line-height:1.5;color:#dce6ee;border-left:2px solid #eab85c;padding-left:10px;margin:12px 0 0}
+.scan-disclaimer{line-height:1.5;margin:0 0 10px;font-weight:600}
+.legal-page{max-width:800px;margin:0 auto;padding:28px 20px 60px}
+.legal-page h2{margin-top:24px;font-size:1.2rem}
+.legal-page a{overflow-wrap:anywhere;text-decoration:underline}
