@@ -39,17 +39,15 @@ test('profile archive and counter protect names and emails, exclude owner and ar
   assert.equal((await db.query('select * from driver_profiles')).rows.length,0);
  }finally{await db.close();}
 });
-test('public count uses only verified numeric response and hides unavailable count',async()=>{
+test('legacy registration widget always clears and hides the count without fetching',async()=>{
  const source=await readFile('dist/public-stats.js','utf8');
- const element={hidden:true,textContent:''};
- const document={getElementById:()=>element,addEventListener(){}};
- const window={TRUCKLOAD_CLOUD:{enabled:true,url:'https://example.test',publishableKey:'public'}};
- let value=1,ok=true;
- const fetch=async()=>({ok,json:async()=>({registered:value})});
- vm.runInNewContext(source,{window,document,fetch});
- await new Promise(r=>setImmediate(r));
- assert.equal(element.hidden,false);assert.equal(element.textContent,'1 registered driver');
- value=5000;await window.refreshTruckloadRegistrationCount();assert.match(element.textContent,/5,000 registered drivers/);
- value='5000';await window.refreshTruckloadRegistrationCount();assert.equal(element.hidden,true);
- ok=false;await window.refreshTruckloadRegistrationCount();assert.equal(element.hidden,true);
+ const element={hidden:false,textContent:'1 registered driver'};
+ const document={getElementById:()=>element};
+ const window={};
+ vm.runInNewContext(source,{window,document,fetch:()=>{throw Error('Public count must not be fetched');}});
+ assert.equal(element.hidden,true);
+ assert.equal(element.textContent,'');
+ element.hidden=false; element.textContent='5000 registered drivers';
+ window.refreshTruckloadRegistrationCount();
+ assert.equal(element.hidden,true); assert.equal(element.textContent,'');
 });

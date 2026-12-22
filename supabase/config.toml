@@ -440,5 +440,5 @@ verify_jwt = false
 verify_jwt = false
 
 [functions.public-stats]
-# Public aggregate number only. No user credentials or rows are returned.
+# Retired endpoint returns 410 to all callers, including cached clients.
 verify_jwt = false
