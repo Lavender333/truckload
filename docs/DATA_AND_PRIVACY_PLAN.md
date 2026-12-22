@@ -32,3 +32,6 @@ Per-user authorization on every request; TLS; encrypted storage; secure key mana
 
 ## Support contact
 Proposed support inbox from product owner: antoinettewilliams@thetruelavender.online. Confirm inbox operation before publishing.
+
+## Draft optional customer mailing address (not deployed)
+Account-related support may use customer-supplied street address, apartment/suite, city, state/province, postal code, and country. All are optional, stored only in the customer's Supabase profile on Save, linked to the account, accessible to the account owner and authorized administrators. Archive retains the address; the customer can clear it and true Auth deletion cascades the profile. No address analytics, advertising, trip backup or export integration is introduced. Confirm actual tag behavior and App Store privacy disclosures before activation. See [address review](CUSTOMER-ADDRESS-REVIEW.md).

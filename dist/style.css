@@ -435,3 +435,8 @@ html[data-theme="dark"] #nativeWelcome .native-apple-button:hover{background:#e9
 #profileDetails[open]{padding-bottom:8px}
 #profileDetails .profile-name-grid{margin-top:12px}
 #skipProfileDetails{margin-left:0;font-size:.875rem}
+
+/* Optional contact address stays collapsed until the customer chooses to expand it. */
+#profileAddressDetails{margin:12px 0}
+#profileAddressDetails .profile-address-grid{margin-top:12px}
+#profileAddressDetails .profile-address-full{grid-column:1/-1;min-width:0}

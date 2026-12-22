@@ -18,6 +18,7 @@ async function start({ios=true,apple=false,appleResult={status:'cancelled'},init
    getUser:async()=>({data:{user}}),
    signInWithOtp:async args=>{calls.push(['otp',args]);return {data:{}};},
    verifyOtp:async args=>{calls.push(['verify',args]);return {data:{user}};},
+   updateUser:async args=>{calls.push(['password',args]);return {data:{user}};},
    signInWithIdToken:async args=>{calls.push(['apple',args]);return {data:{user}};},
    signOut:async()=>({error:null})
  };
@@ -107,4 +108,39 @@ test('new native users can supply or skip basic contact info; returning customer
  assert.equal(skipped.$('skipProfileDetails').hidden,true);
  const returning=await start({initialProfile:{display_name:'Sample Driver',first_name:'Sample',last_name:'Driver',phone:'',contact_details_completed:true,status:'active'}});await signIn(returning);
  assert.equal(returning.$('profileDetails').open,false);assert.equal(returning.$('profileFirstName').value,'Sample');assert.equal(returning.$('profileSummary').textContent,'Contact information');
+});
+
+test('optional address can be saved without names, edited, cleared, skipped and cleared on sign-out',async()=>{
+ const ids=['profileAddressLine1','profileAddressLine2','profileAddressCity','profileAddressRegion','profileAddressPostal','profileAddressCountry'];
+ const columns=['address_line1','address_line2','address_city','address_region','address_postal_code','address_country'];
+ async function signIn(setup){
+  setup.$('nativeContinueEmail').onclick();setup.$('cloudEmail').value=user.email;await setup.submit('cloudSendCode');setup.$('cloudCode').value='123456';await setup.submit('cloudVerifyCode');
+ }
+ const fresh=await start();assert.equal(fresh.$('driverProfile').hidden,true);await signIn(fresh);
+ assert.equal(fresh.$('profileAddressDetails').open,false);
+ fresh.$('profileAddressLine1').value='  123 Test Street  ';fresh.$('profileAddressCity').value='Montréal';fresh.$('profileAddressPostal').value='H2X 1Y4';
+ await fresh.submit('profileNameForm');
+ let saved=fresh.calls.filter(c=>c[0]==='profile').at(-1)[1];assert.equal(saved.address_line1,'123 Test Street');assert.equal(saved.address_city,'Montréal');assert.equal(saved.address_postal_code,'H2X 1Y4');assert.equal(saved.first_name,'');assert.equal(saved.address_country,'');
+ fresh.$('profileAddressLine1').value='x'.repeat(151);await fresh.submit('profileNameForm');
+ assert.match(fresh.$('cloudStatus').textContent,/150 characters/);assert.equal(fresh.calls.filter(c=>c[0]==='profile').length,1);
+ fresh.$('profileAddressLine1').value='456 Test Street';await fresh.submit('profileNameForm');
+ assert.equal(fresh.calls.filter(c=>c[0]==='profile').at(-1)[1].address_line1,'456 Test Street');
+ for(const id of ids)fresh.$(id).value='';await fresh.submit('profileNameForm');
+ saved=fresh.calls.filter(c=>c[0]==='profile').at(-1)[1];assert.ok(columns.every(col=>saved[col]===''));
+ const returning=await start({initialProfile:{display_name:'Existing Name',contact_details_completed:true,status:'active',address_line1:'Saved Street',address_country:'USA'}});
+ await signIn(returning);assert.equal(returning.$('profileDetails').open,false);assert.equal(returning.$('profileAddressLine1').value,'Saved Street');assert.equal(returning.$('profileAddressCountry').value,'USA');
+ returning.$('profileAddressCity').value='New City';await returning.submit('profileNameForm');
+ saved=returning.calls.filter(c=>c[0]==='profile').at(-1)[1];assert.equal(saved.display_name,'Existing Name');assert.equal(saved.address_city,'New City');
+ returning.$('cloudSignOut').onclick();await flush();assert.ok(ids.every(id=>returning.$(id).value===''));assert.equal(returning.$('driverProfile').hidden,true);
+ const skipped=await start();await signIn(skipped);skipped.$('profileAddressLine1').value='Unsaved draft';skipped.$('skipProfileDetails').onclick();await flush();
+ saved=skipped.calls.find(c=>c[0]==='profile')[1];assert.equal(saved.contact_details_completed,true);assert.ok(columns.every(col=>!(col in saved)));assert.equal(skipped.$('profileAddressLine1').value,'');
+});
+test('web registration keeps address fields hidden until verified account setup finishes',async()=>{
+ const { $,calls,submit }=await start({ios:false});
+ $('cloudEmail').value=user.email;await submit('cloudSendCode');assert.equal($('driverProfile').hidden,true);
+ $('cloudCode').value='123456';await submit('cloudVerifyCode');assert.equal($('driverProfile').hidden,true);
+ $('cloudNewPassword').value=$('cloudConfirmPassword').value='safe test password 123';await submit('cloudSetPassword');
+ assert.equal($('driverProfile').hidden,false);assert.equal($('profileAddressDetails').open,false);
+ $('profileAddressCountry').value='United States';await submit('profileNameForm');
+ assert.equal(calls.filter(c=>c[0]==='profile').at(-1)[1].address_country,'United States');
 });

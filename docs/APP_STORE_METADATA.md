@@ -30,3 +30,6 @@ Privacy: https://lavender333.github.io/truckload/dist/privacy.html
 - Provide tested support and privacy URLs, and any required reviewer notes.
 - Capture actual screenshots from approved iPhone display sizes.
 - Do not advertise subscription billing, account sync, or native functionality until working and tested.
+
+### Draft address privacy update (requires approval before release)
+If the optional profile mailing address feature ships, review/disclose Contact Info → Physical Address as linked to the account, for App Functionality, not tracking, subject to checking actual collection and third-party tags. Update the privacy policy effective date at publication. Confirm account deletion actually removes the profile/address, except narrowly justified retention. See [Apple App Privacy Details](https://developer.apple.com/app-store/app-privacy-details/) and [address release plan](CUSTOMER-ADDRESS-REVIEW.md).

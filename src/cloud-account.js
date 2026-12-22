@@ -16,9 +16,28 @@ const appleEnabled = configured && capabilities.appleSignIn === true;
 const subscriptionEnabled = appleEnabled && capabilities.subscriptions === true;
 let storeReady = false;
 let accountProfile=null,profileLoaded=false;
-const profileFields='display_name,status,archived_at,first_name,last_name,phone,contact_details_completed';
+// The same optional form is used after verified registration and on returning sign-in.
+const addressFields=[
+ ['address_line1','profileAddressLine1',150,'Street address'],
+ ['address_line2','profileAddressLine2',150,'Apartment / suite'],
+ ['address_city','profileAddressCity',100,'City'],
+ ['address_region','profileAddressRegion',100,'State / province'],
+ ['address_postal_code','profileAddressPostal',32,'ZIP / postal code'],
+ ['address_country','profileAddressCountry',100,'Country']
+];
+const profileFields=['display_name,status,archived_at,first_name,last_name,phone,contact_details_completed',...addressFields.map(([column])=>column)].join(',');
+function readAddress(){
+ const address={};
+ for(const [column,id,max,label] of addressFields){
+  const value=$(id).value.trim();
+  if([...value].length>max||/[\u0000-\u001f\u007f-\u009f]/.test(value))throw Error(label+' must be plain text, up to '+max+' characters.');
+  address[column]=value;
+ }
+ return address;
+}
 function fillProfile(data){
  $('profileFirstName').value=data?.first_name||'';$('profileLastName').value=data?.last_name||'';$('profilePhone').value=data?.phone||'';
+ for(const [column,id] of addressFields)$(id).value=data?.[column]||'';
  const legacy=data?.display_name&&!data?.first_name&&!data?.last_name;
  $('legacyProfileName').hidden=!legacy;$('legacyProfileName').textContent=legacy?'Existing name: '+data.display_name:'';
 }
@@ -35,7 +54,7 @@ function render() {
   $('driverProfile').hidden = !user || settingPassword || !profileLoaded;
   const profileComplete=accountProfile?.contact_details_completed===true;
   $('profileSummary').textContent=profileComplete?'Contact information':'Finish your profile';
-  $('profileIntro').textContent=profileComplete?'Update your contact details.':'Add your basic contact information, or skip for now.';
+  $('profileIntro').textContent=profileComplete?'Update or remove your optional contact details.':'Your account is ready. Add contact information if you like, or skip for now.';
   $('saveProfileDetails').textContent=profileComplete?'Save changes':'Save & continue';
   $('skipProfileDetails').hidden=profileComplete;
   $('profileArchive').hidden = accountProfile?.status==='archived';
@@ -74,7 +93,7 @@ async function refreshProfile(){
   const account=await currentUser();
   const {data,error}=await client.from('driver_profiles').select(profileFields).eq('user_id',account.id).maybeSingle();
   if(error)throw Error('Profile status could not be loaded.');
-  accountProfile=data;profileLoaded=true;fillProfile(data);$('profileDetails').open=data?.contact_details_completed!==true;
+  accountProfile=data;profileLoaded=true;fillProfile(data);$('profileAddressDetails').open=false;$('profileDetails').open=data?.contact_details_completed!==true;
 }
 async function saveProfile(changes){
   const account=await currentUser();
@@ -88,12 +107,15 @@ async function saveProfile(changes){
 }
 $('profileNameForm').onsubmit=event=>{event.preventDefault();run(async()=>{
  const first=$('profileFirstName').value.trim(),last=$('profileLastName').value.trim(),phone=$('profilePhone').value.trim();
- if(!first||!last||first.length>60||last.length>60)throw Error('Enter your first and last name, or skip for now.');
+ if(first.length>60||last.length>60)throw Error('Names must be 60 characters or fewer.');
  if(phone&&(!/^[+0-9(). -]+$/.test(phone)||phone.length>32||phone.replace(/[^0-9]/g,'').length<7||phone.replace(/[^0-9]/g,'').length>15))throw Error('Enter a valid phone number or leave it blank.');
- await saveProfile({first_name:first,last_name:last,display_name:(first+' '+last).slice(0,120),phone,contact_details_completed:true});
- $('profileDetails').open=false;status.textContent='Contact information saved.';
+ // Keep a historical unsplit name if the customer only adds an address.
+ const legacy=accountProfile?.display_name&&!accountProfile?.first_name&&!accountProfile?.last_name;
+ const displayName=[first,last].filter(Boolean).join(' ').slice(0,120)||(legacy?accountProfile.display_name:'');
+ await saveProfile({first_name:first,last_name:last,display_name:displayName,phone,...readAddress(),contact_details_completed:true});
+ $('profileAddressDetails').open=false;$('profileDetails').open=false;status.textContent='Contact information saved.';
 });};
-$('skipProfileDetails').onclick=()=>run(async()=>{await saveProfile({contact_details_completed:true});$('profileDetails').open=false;status.textContent='Profile skipped. You can add your contact information later.';});
+$('skipProfileDetails').onclick=()=>run(async()=>{await saveProfile({contact_details_completed:true});$('profileAddressDetails').open=false;$('profileDetails').open=false;status.textContent='Profile skipped. You can add your contact information later.';});
 $('profileArchive').onclick=()=>run(async()=>{
   if(!confirm('Archive your Truckload account? Your contact details and saved account information will be retained. This is not permanent deletion and does not cancel an Apple subscription.'))return;
   await saveProfile({status:'archived'});status.textContent='Account archived. Your information is retained. You can reactivate or request permanent deletion.';
@@ -162,6 +184,7 @@ async function reportFailure(kind) {
 }
 async function signedIn(message='Signed in. Nothing has been uploaded.') {
  pendingEmail='';$('cloudConsent').checked=false;status.textContent=message;
+ accountProfile=null;profileLoaded=false;fillProfile(null);$('profileAddressDetails').open=false;
  // A secondary backup/support outage must not make account creation look unsuccessful.
  const results=await Promise.allSettled([refreshProfile(),refreshBackup(),refreshRequests(),...(subscriptionEnabled?[refreshStore()]:[])]);
  const failures=results.filter(r=>r.status==='rejected').map(r=>r.reason.message);
@@ -187,7 +210,7 @@ $('cloudSignOut').onclick = () => run(async () => {
   const { error } = await client.auth.signOut({ scope: 'local' });
   if (error) throw error;
   storeReady=false; $('nativePlans').replaceChildren(); $('nativeSubscriptionStatus').textContent='';
-  accountProfile=null;profileLoaded=false;fillProfile(null);$('profileDetails').open=false;
+  accountProfile=null;profileLoaded=false;fillProfile(null);$('profileAddressDetails').open=false;$('profileDetails').open=false;
   user = null; revision = null; settingPassword = false; pendingEmail='';authMode=isNative?'email':'signin';emailExpanded=false;$('cloudEmail').value='';$('cloudCode').value=''; $('cloudSupportUpdates').replaceChildren(); $('cloudRequests').replaceChildren(); $('cloudConsent').checked = false;
   status.textContent = 'Signed out. Local trips and documents remain on this device. Use your own device.';
 });

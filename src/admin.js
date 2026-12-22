@@ -4,9 +4,16 @@ const client=createClient(config.url,config.publishableKey,{auth:{persistSession
 let administratorEmail="",busy=false,offset=0,total=0,driverOffset=0,driverTotal=0,supportOffset=0,supportTotal=0,activityOffset=0,activityTotal=0;
 function controls(){document.querySelectorAll('button,input,textarea,select').forEach(e=>e.disabled=busy);for(const [prefix,start,count] of [['admin',offset,total],['drivers',driverOffset,driverTotal],['support',supportOffset,supportTotal],['activity',activityOffset,activityTotal]]){$(prefix+'Previous').disabled=busy||start===0;$(prefix+'Next').disabled=busy||start+50>=count;}}
 async function run(action){if(busy)return;busy=true;controls();try{await action();}catch(e){$('adminStatus').textContent=e.message||'Request failed.';}finally{busy=false;controls();}}
-async function call(body){const {data,error}=await client.functions.invoke('admin-dashboard',{body});if(error||!data)throw Error('Dashboard request was not accepted. Check administrator access and refresh before retrying.');return data;}
+async function call(body){const {data,error}=await client.functions.invoke('admin-dashboard',{body});if([401,403].includes(error?.context?.status))clearPrivate();if(error||!data)throw Error('Dashboard request was not accepted. Check administrator access and refresh before retrying.');return data;}
 const date=value=>value?new Date(value).toLocaleString():'Not yet';
 function node(tag,text){const e=document.createElement(tag);e.textContent=text;return e;}
+function addressDetails(r){
+ const lines=[r.address_line1,r.address_line2,[r.address_city,r.address_region,r.address_postal_code].filter(Boolean).join(', '),r.address_country].filter(Boolean);
+ if(!lines.length)return node('p','Mailing address: Not provided');
+ const details=node('details','');
+ details.append(node('summary','Mailing address (customer-provided, unverified)'),...lines.map(line=>node('p',line)));
+ return details;
+}
 function field(title,el){const label=node('label',title);label.appendChild(el);return label;}
 function reviewRow(r,kind){
  const row=document.createElement('article');row.className='request';
@@ -39,7 +46,7 @@ async function overview(){
  $('adminCounts').textContent=data.backupCount+' accounts with backups · '+data.newDrivers+' new accounts in 30 days · '+data.pendingRequests+' pending removal requests · '+data.pendingSupport+' open support messages';
  $('adminHealth').textContent='Last checked '+date(data.checkedAt)+'. Last 24 hours: '+data.health.emailFailures24h+' reported email-code request failures; '+data.health.backupFailures24h+' reported backup failures. '+data.health.supportEmailFailures+' support email forwards failed (messages remain in the inbox).';
  const list=$('adminDrivers');list.replaceChildren(node('p',driverTotal+' matching accounts'));
- for(const r of data.drivers){const row=node('article','');row.className='request';row.append(node('h3',r.display_name||r.email),...(r.display_name?[node('p',r.email)]:[]),...(r.phone?[node('p','Phone (unverified): '+r.phone)]:[]),node('p','Status: '+(r.status==='archived'?'Archived':'Active')+(r.archived_at?' · since '+date(r.archived_at):'')),node('p','Created: '+date(r.created_at)),node('p','Last sign-in: '+date(r.last_sign_in_at)),node('p','Latest backup: '+date(r.saved_at)));list.append(row);}
+ for(const r of data.drivers){const row=node('article','');row.className='request';row.append(node('h3',r.display_name||r.email),...(r.display_name?[node('p',r.email)]:[]),...(r.phone?[node('p','Phone (unverified): '+r.phone)]:[]),addressDetails(r),node('p','Status: '+(r.status==='archived'?'Archived':'Active')+(r.archived_at?' · since '+date(r.archived_at):'')),node('p','Created: '+date(r.created_at)),node('p','Last sign-in: '+date(r.last_sign_in_at)),node('p','Latest backup: '+date(r.saved_at)));list.append(row);}
 }
 async function requests(){const data=await call({action:'list',offset});total=data.total;const list=$('adminRequests');list.replaceChildren();if(!data.requests.length)list.textContent='No requests on this page.';for(const r of data.requests)list.append(reviewRow(r,'removal'));}
 async function support(){const data=await call({action:'support',offset:supportOffset});supportTotal=data.total;const list=$('adminSupport');list.replaceChildren();if(!data.rows.length)list.textContent='No support messages on this page.';for(const r of data.rows)list.append(reviewRow(r,'support'));}
@@ -62,5 +69,5 @@ for(const direction of ['Previous','Next']){const delta=direction==='Next'?50:-5
  $('activity'+direction).onclick=()=>run(async()=>{activityOffset=Math.max(0,activityOffset+delta);await activity();});
 }
 function clearPrivate(){administratorEmail='';for(const id of ['adminMetrics','adminAccountMetrics','metricRows','metricUpdated','adminRequests','adminCounts','adminDrivers','adminHealth','adminSupport','adminActivity','adminOutages'])$(id).replaceChildren();$('adminPanel').hidden=true;$('adminAuth').hidden=false;offset=driverOffset=supportOffset=activityOffset=0;$('driverSearch').value='';}
-$('adminSignOut').onclick=()=>run(async()=>{const {error}=await client.auth.signOut({scope:'local'});if(error)throw error;clearPrivate();$('adminStatus').textContent='Signed out.';});
+$('adminSignOut').onclick=()=>run(async()=>{clearPrivate();const {error}=await client.auth.signOut({scope:'local'});if(error)throw error;$('adminStatus').textContent='Signed out.';});
 controls();

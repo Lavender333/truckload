@@ -20,3 +20,15 @@ test('legacy deletion calls become requests tied to caller and never delete user
  assert.equal(response.status,200);assert.equal((await response.json()).requested,true);
  const insert=h.calls.find(c=>c[0]==='insert');assert.equal(insert[1].user_id,'real-driver');assert.equal(insert[1].scope,'account');assert(!h.calls.some(c=>c[0]==='delete'));
 });
+
+test('address-bearing overview requires a verified administrator, not client metadata',async()=>{
+ const result={data:{drivers:[{address_line1:'Example Road'}]},error:null};
+ for(const user of [{id:'customer',email:'driver@example.test',email_confirmed_at:'now',user_metadata:{admin:true}},{id:'unverified',email:'truckload464@gmail.com'},{id:'anon',email:'truckload464@gmail.com',email_confirmed_at:'now',is_anonymous:true}]){
+  const h=await handler('admin-dashboard',user,result);
+  const response=await h.send({action:'overview'});
+  assert.ok([401,403].includes(response.status));assert.equal(h.calls.length,0);assert.doesNotMatch(await response.text(),/Example Road/);
+ }
+ const h=await handler('admin-dashboard',{id:'owner',email:'truckload464@gmail.com',email_confirmed_at:'now'},result);
+ const response=await h.send({action:'overview'});assert.equal(response.status,200);assert.equal(response.headers.get('cache-control'),'no-store');
+ assert.equal((await response.json()).drivers[0].address_line1,'Example Road');assert.equal(h.calls[0][1],'admin_overview');
+});
