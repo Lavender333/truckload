@@ -6,6 +6,8 @@
     <false/>
     <key>TruckloadSubscriptionsEnabled</key>
     <false/>
+    <key>TruckloadSubscriptionSandboxOnly</key>
+    <true/>
     <key>CAPACITOR_DEBUG</key>
 	<string>$(CAPACITOR_DEBUG)</string>
 	<key>CFBundleDevelopmentRegion</key>

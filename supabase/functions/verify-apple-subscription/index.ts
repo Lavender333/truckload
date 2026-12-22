@@ -60,13 +60,13 @@ Deno.serve(async(req:Request)=>{
       if(writeError)throw Error('Could not save subscription');
       const {data:owner,error:ownerError}=await admin.from('apple_subscription_links').select('user_id').eq('environment',env).eq('original_transaction_id',originalId).single();
       if(ownerError||owner?.user_id!==user.id)return reply(403,{error:'Transaction linked elsewhere'});
-      return reply(200,{ready:true,accountId:user.id,accepted:true,transactionId:transaction.transactionId,active});
+      return reply(200,{ready:true,environment:env,accountId:user.id,accepted:true,transactionId:transaction.transactionId,active});
     }
     const {data:links,error:linkError}=await admin.from('apple_subscription_links').select('original_transaction_id').eq('environment',env).eq('user_id',user.id).limit(20);
     if(linkError)throw Error('Could not check subscriptions');
     let active=false;
     for(const link of links??[])if(await activeFor(link.original_transaction_id)){active=true;break;}
-    return reply(200,{ready:true,accountId:user.id,active});
+    return reply(200,{ready:true,environment:env,accountId:user.id,active});
   }catch{
     // Never log credentials, JWS, private keys, or tokens.
     return reply(503,{error:'Subscription verification unavailable'});

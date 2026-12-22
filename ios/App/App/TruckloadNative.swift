@@ -29,8 +29,30 @@ public class TruckloadNativePlugin: CAPPlugin, CAPBridgedPlugin, ASAuthorization
         CAPPluginMethod(name: "manage", returnType: CAPPluginReturnPromise)
     ]
     private var appleEnabled: Bool { Bundle.main.object(forInfoDictionaryKey: "TruckloadAppleSignInEnabled") as? Bool == true }
-    private var subscriptionsEnabled: Bool { Bundle.main.object(forInfoDictionaryKey: "TruckloadSubscriptionsEnabled") as? Bool == true }
+    private var sandboxOnly: Bool { Bundle.main.object(forInfoDictionaryKey: "TruckloadSubscriptionSandboxOnly") as? Bool == true }
+    // The current checkout is only approved for sandbox purchase testing. A
+    // future paid release must deliberately remove this guard after all gates.
+    private var subscriptionsEnabled: Bool {
+        sandboxOnly && (Bundle.main.object(forInfoDictionaryKey: "TruckloadSubscriptionsEnabled") as? Bool == true)
+    }
     private var pending: CAPPluginCall?
+    private var transactionUpdatesTask: Task<Void, Never>?
+    public override func load() {
+        super.load()
+        guard subscriptionsEnabled, #available(iOS 15.0, *) else { return }
+        transactionUpdatesTask = Task { @MainActor [weak self] in
+            for await result in Transaction.updates {
+                guard !Task.isCancelled else { break }
+                if case .verified(let transaction) = result,
+                   TruckloadStore.ids.contains(transaction.productID) {
+                    // No receipt/account data is exposed here. Reconcile via authenticated restore.
+                    self?.notifyListeners("subscriptionUpdated", data: [:])
+                }
+            }
+        }
+    }
+    deinit { transactionUpdatesTask?.cancel() }
+
     private var nonce: String?
     private var controller: ASAuthorizationController?
     private var anchor: UIWindow?
@@ -38,7 +60,7 @@ public class TruckloadNativePlugin: CAPPlugin, CAPBridgedPlugin, ASAuthorization
     @objc func capabilities(_ call: CAPPluginCall) {
         var store = false
         if #available(iOS 15.0, *) { store = subscriptionsEnabled }
-        call.resolve(["appleSignIn": appleEnabled, "subscriptions": store, "haptics": true])
+        call.resolve(["appleSignIn": appleEnabled, "subscriptions": store, "subscriptionSandboxOnly": sandboxOnly, "haptics": true])
     }
 
     @objc func haptic(_ call: CAPPluginCall) {
@@ -100,12 +122,12 @@ public class TruckloadNativePlugin: CAPPlugin, CAPBridgedPlugin, ASAuthorization
 
     // Only the Supabase auth session is stored here; the browser never gets a native Keychain API.
     private func sessionQuery(_ call: CAPPluginCall) -> [String: Any]? {
-        guard appleEnabled, let key = call.getString("key"),
+        guard (appleEnabled || subscriptionsEnabled), let key = call.getString("key"),
               ["truckload-native-auth-v1", "truckload-native-auth-v1-code-verifier", "truckload-native-auth-v1-user"].contains(key) else {
             call.reject("Session storage is unavailable."); return nil
         }
         return [kSecClass as String: kSecClassGenericPassword,
-                kSecAttrService as String: "online.truelavender.truckload.auth",
+                kSecAttrService as String: subscriptionsEnabled ? "online.truelavender.truckload.sandbox.auth" : "online.truelavender.truckload.auth",
                 kSecAttrAccount as String: key]
     }
     @objc func sessionGet(_ call: CAPPluginCall) {
@@ -203,15 +225,23 @@ private enum TruckloadStore {
         return (product.id == monthly && sub.subscriptionPeriod.unit == .month)
             || (product.id == annual && sub.subscriptionPeriod.unit == .year)
     }
+    static func oneMonthTrial(_ offer: Product.SubscriptionOffer?) -> Bool {
+        guard let offer = offer else { return false }
+        return offer.paymentMode == .freeTrial && offer.period.unit == .month
+            && offer.period.value == 1 && offer.periodCount == 1
+    }
     static func products() async throws -> [[String: Any]] {
         var rows: [[String: Any]] = []
         for product in try await Product.products(for: ids) where valid(product) {
+            guard let sub = product.subscription else { continue }
+            let offerConfigured = oneMonthTrial(sub.introductoryOffer)
+            // An incorrectly configured monthly/annual offer prevents purchase.
+            guard (product.id == monthly && offerConfigured)
+                || (product.id == annual && sub.introductoryOffer == nil) else { continue }
             var trial = false
-            if product.id == monthly, let sub = product.subscription, let offer = sub.introductoryOffer,
-               offer.paymentMode == .freeTrial, offer.period.unit == .month, offer.period.value == 1, offer.periodCount == 1 {
-                trial = await sub.isEligibleForIntroOffer
-            }
-            rows.append(["id": product.id, "price": product.displayPrice, "period": product.id == monthly ? "month" : "year", "trial": trial])
+            if offerConfigured { trial = await sub.isEligibleForIntroOffer }
+            rows.append(["id": product.id, "price": product.displayPrice, "period": product.id == monthly ? "month" : "year",
+                         "offerConfigured": offerConfigured, "trial": trial])
         }
         return rows.sorted { ($0["period"] as? String) == "month" && ($1["period"] as? String) == "year" }
     }
@@ -221,7 +251,10 @@ private enum TruckloadStore {
         return ["transactionId": String(transaction.id), "signedTransaction": result.jwsRepresentation]
     }
     static func purchase(id: String, account: UUID) async throws -> [String: Any] {
-        guard ids.contains(id), let product = try await Product.products(for: [id]).first, valid(product) else {
+        guard ids.contains(id), let product = try await Product.products(for: [id]).first, valid(product),
+              let sub = product.subscription,
+              (id == monthly && oneMonthTrial(sub.introductoryOffer))
+                || (id == annual && sub.introductoryOffer == nil) else {
             throw NSError(domain: "TruckloadStore", code: 1)
         }
         switch try await product.purchase(options: [.appAccountToken(account)]) {

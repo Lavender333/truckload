@@ -1,4 +1,5 @@
 import { createClient } from '@supabase/supabase-js';
+import { subscriptionPlans } from './subscription-plans.mjs';
 (async () => {
 const $ = id => document.getElementById(id);
 const core = window.TruckloadBackup;
@@ -13,7 +14,8 @@ const capabilities = isNative ? await native.capabilities() : {};
 let emailExpanded = false;
 if (isNative) authMode = 'email';
 const appleEnabled = configured && capabilities.appleSignIn === true;
-const subscriptionEnabled = appleEnabled && capabilities.subscriptions === true;
+const subscriptionEnabled = configured && capabilities.subscriptions === true && capabilities.subscriptionSandboxOnly === true;
+const secureSession = appleEnabled || subscriptionEnabled;
 let storeReady = false;
 let accountProfile=null,profileLoaded=false;
 // The same optional form is used after verified registration and on returning sign-in.
@@ -42,7 +44,7 @@ function fillProfile(data){
  $('legacyProfileName').hidden=!legacy;$('legacyProfileName').textContent=legacy?'Existing name: '+data.display_name:'';
 }
 const client = configured ? createClient(config.url, config.publishableKey, {
-  auth: { persistSession: appleEnabled, ...(appleEnabled ? {storage: native.storage, storageKey: 'truckload-native-auth-v1'} : {}), detectSessionInUrl: false, autoRefreshToken: true }
+  auth: { persistSession: secureSession, ...(secureSession ? {storage: native.storage, storageKey: 'truckload-native-auth-v1'} : {}), detectSessionInUrl: false, autoRefreshToken: true }
 }) : null;
 function render() {
   panel.querySelectorAll('button,input,select').forEach(el => { el.disabled = busy || !configured; });
@@ -279,14 +281,10 @@ $('nativeAppleSignIn').onclick = () => run(async () => {
   native.haptic('success'); await signedIn();
 });
 const storeStatus = $('nativeSubscriptionStatus');
-const allowedPlans = new Map([
-  ['online.truelavender.truckload.monthly', 'month'],
-  ['online.truelavender.truckload.annual', 'year']
-]);
 async function storeRequest(action, fields = {}) {
   const account = await currentUser();
   const {data,error} = await client.functions.invoke('verify-apple-subscription',{body:{action,...fields}});
-  if(error || !data || data.accountId !== account.id || data.ready !== true) throw Error('Subscription service is unavailable. Try again later.');
+  if(error || !data || data.accountId !== account.id || data.ready !== true || data.environment !== 'Sandbox' || typeof data.active !== 'boolean') throw Error('Subscription service is unavailable. Try again later.');
   return {account,data};
 }
 async function acceptTransaction(transaction, accountId) {
@@ -303,26 +301,30 @@ async function reconcileStore(sync = false) {
 }
 async function refreshStore() {
   storeReady=false; $('nativePlans').replaceChildren();
-  storeStatus.textContent='Checking subscription…';
+  storeStatus.textContent='Checking your test subscription…';
   try {
     await storeRequest('status');
     const otherAccount = await reconcileStore();
     const {data} = await storeRequest('status');
     storeReady=true;
-    if(data.active === true) {storeStatus.textContent='Your subscription is active.'; return;}
+    if(data.active === true) {storeStatus.textContent='Your Sandbox subscription is active. This is a test purchase.'; return;}
     storeStatus.textContent=otherAccount?'A subscription is linked to another Truckload account. Sign in with that account to restore it.':'Choose your subscription.';
     if(otherAccount) return;
     const result=await native.products();
-    for(const plan of result.products || []) {
-      if(allowedPlans.get(plan.id)!==plan.period || typeof plan.price!=='string') continue;
+    for(const plan of subscriptionPlans(result.products)) {
       const button=document.createElement('button'); button.type='button'; button.className='primary';
-      const trial=plan.period==='month' && plan.trial===true;
-      button.textContent=trial?'Start 1-month free trial':plan.period==='month'?'Subscribe monthly':'Subscribe annually';
+      button.textContent=plan.button;
       const description=document.createElement('p'); description.className='hint';
-      description.textContent=trial?'Then '+plan.price+'/month. Automatically renews unless cancelled.':plan.price+'/'+plan.period+'. Automatically renews unless cancelled.';
+      description.textContent=plan.disclosure;
       button.onclick=()=>run(async()=>{
         if(!storeReady)return;
-        const {account}=await storeRequest('status');
+        const {account,data}=await storeRequest('status');
+        if(data.active===true){await refreshStore();return;}
+        const choices=subscriptionPlans((await native.products()).products);
+        const current=choices.find(choice=>choice.id===plan.id);
+        if(!current || current.disclosure!==plan.disclosure){
+          await refreshStore();storeStatus.textContent='App Store plans changed. Review the updated offer before continuing.';return;
+        }
         const result=await native.purchase(plan.id,account.id);
         if(result.status==='cancelled'){storeStatus.textContent='Purchase cancelled.';return;}
         if(result.status==='pending'){storeStatus.textContent='Purchase pending Apple approval. Restore purchases to check again.';return;}
@@ -341,7 +343,7 @@ async function refreshStore() {
 $('nativeRestore').onclick=()=>run(async()=>{if(!subscriptionEnabled||!user)return;await storeRequest('status');await reconcileStore(true);await refreshStore();});
 $('nativeManage').onclick=()=>run(async()=>{if(!subscriptionEnabled||!user)return;await native.manage();await refreshStore();});
 render();
-if (appleEnabled) await run(async()=>{
+if (secureSession) await run(async()=>{
   const {data,error}=await client.auth.getSession();
   if(error || !data.session) return;
   const verified=await client.auth.getUser();
@@ -350,6 +352,9 @@ if (appleEnabled) await run(async()=>{
   }
 });
 document.addEventListener('visibilitychange',()=>{if(!document.hidden && subscriptionEnabled && user && !busy)void run(refreshStore);});
+if(subscriptionEnabled && native.onSubscriptionUpdated) {
+  void native.onSubscriptionUpdated(()=>{if(user && !busy)void run(refreshStore);}).catch(()=>{});
+}
 if (!configured) status.textContent = 'Cloud sign-in is being configured. Your local calculator and data remain available.';
 
 })().catch(()=>{const status=document.getElementById("cloudStatus");if(status)status.textContent="Account service is unavailable. Your local trips are still available.";});

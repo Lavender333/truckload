@@ -2,14 +2,15 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import vm from 'node:vm';
-const source=fs.readFileSync(new URL('../src/cloud-account.js',import.meta.url),'utf8').replace(/^import .*?;\s*/,'');
+import {subscriptionPlans,monthlyId,annualId} from '../src/subscription-plans.mjs';
+const source=fs.readFileSync(new URL('../src/cloud-account.js',import.meta.url),'utf8').replace(/^import .*?;\s*/gm,'');
 const html=fs.readFileSync(new URL('../dist/index.html',import.meta.url),'utf8');
 const user={id:'account-1',email:'driver@example.com',is_anonymous:false};
 const flush=()=>new Promise(resolve=>setImmediate(resolve));
-async function start({ios=true,apple=false,appleResult={status:'cancelled'},initialProfile=null}={}){
+async function start({ios=true,apple=false,appleResult={status:'cancelled'},initialProfile=null,store=false,environment='Sandbox',purchaseResult={status:'cancelled'}}={}){
  const nodes=new Map([...html.matchAll(/id="([^"]+)"/g)].map(([,id])=>[id,{
    value:'',textContent:'',hidden:false,disabled:false,checked:false,children:[],
-   querySelectorAll:()=>[],setAttribute(){},replaceChildren(){this.children=[];},appendChild(n){this.children.push(n);},focus(){this.focused=true;}
+   querySelectorAll:()=>[],setAttribute(){},replaceChildren(){this.children=[];},appendChild(n){this.children.push(n);},append(...n){this.children.push(...n);},focus(){this.focused=true;}
  }]));
  const $=id=>{assert.ok(nodes.has(id),'Missing node: '+id);return nodes.get(id);};
  const calls=[];
@@ -27,11 +28,15 @@ async function start({ios=true,apple=false,appleResult={status:'cancelled'},init
    insert(changes){if(table==='driver_profiles'){profile={status:'active',...changes};calls.push(['profile',changes]);}return this;},
    update(changes){if(table==='driver_profiles'){profile={...profile,...changes};calls.push(['profile',changes]);}return this;},
    single:async()=>({data:profile})});
- const native={isIOS:ios,capabilities:async()=>({appleSignIn:apple,subscriptions:false}),haptic(){},signIn:async()=>appleResult,storage:{}};
+ let active=false;
+ const native={isIOS:ios,capabilities:async()=>({appleSignIn:apple,subscriptions:store,subscriptionSandboxOnly:store}),haptic(){},signIn:async()=>appleResult,storage:{},
+  products:async()=>({products:[{id:monthlyId,period:'month',price:'$4.99',trial:true,offerConfigured:true},{id:annualId,period:'year',price:'$49.99',trial:false,offerConfigured:false}]}),
+  restore:async()=>({transactions:[],otherAccount:false}),purchase:async(id,account)=>{calls.push(['purchase',id,account]);return purchaseResult;},
+  finish:async(id,account)=>calls.push(['finish',id,account]),manage:async()=>{},onSubscriptionUpdated:async()=>null};
  const document={getElementById:$,addEventListener(){},createElement:()=>({textContent:''})};
  const window={TruckloadNative:native,TRUCKLOAD_CLOUD:{enabled:true,url:'https://example.test',publishableKey:'public'}};
- const client={auth,from,functions:{invoke:async()=>({data:{rows:[]}})}};
- await vm.runInNewContext(source,{window,document,createClient:()=>client,console});
+ const client={auth,from,functions:{invoke:async(name,{body}={})=>{if(name!=='verify-apple-subscription')return {data:{rows:[]}};calls.push(['store',body?.action]);if(body?.action==='verify')active=true;return {data:{ready:true,accountId:user.id,environment,active,accepted:body?.action==='verify',transactionId:'456'}};}}};
+ await vm.runInNewContext(source,{window,document,createClient:()=>client,subscriptionPlans,console});
  const submit=async id=>{$(id).onsubmit({preventDefault(){}});await flush();};
  return {$,calls,submit};
 }
@@ -143,4 +148,28 @@ test('web registration keeps address fields hidden until verified account setup 
  assert.equal($('driverProfile').hidden,false);assert.equal($('profileAddressDetails').open,false);
  $('profileAddressCountry').value='United States';await submit('profileNameForm');
  assert.equal(calls.filter(c=>c[0]==='profile').at(-1)[1].address_country,'United States');
+});
+
+test('sandbox checkout requires explicit selection and server verification before finish',async()=>{
+ const setup=await start({store:true,purchaseResult:{status:'verified',transaction:{transactionId:'456',signedTransaction:'test-fixture'}}});
+ const {$,calls,submit}=setup; $('nativeContinueEmail').onclick();$('cloudEmail').value=user.email;
+ await submit('cloudSendCode');$('cloudCode').value='123456';await submit('cloudVerifyCode');
+ assert.equal($('nativeSubscription').hidden,false);
+ assert.equal(calls.filter(c=>c[0]==='purchase').length,0);
+ const [monthly,disclosure,annual]=$('nativePlans').children;
+ assert.equal(monthly.textContent,'Start 1-month free trial');
+ assert.match(disclosure.textContent,/\$4\.99\/month/);
+ assert.equal(annual.textContent,'Subscribe annually');
+ monthly.onclick();await flush();
+ assert.ok(calls.find(c=>c[0]==='purchase'&&c[1]===monthlyId));
+ assert.ok(calls.find(c=>c[0]==='finish'&&c[1]==='456'));
+ assert.match($('nativeSubscriptionStatus').textContent,/Sandbox subscription is active/);
+});
+test('sandbox UI refuses a production verification response',async()=>{
+ const {$,calls,submit}=await start({store:true,environment:'Production'});
+ $('nativeContinueEmail').onclick();$('cloudEmail').value=user.email;
+ await submit('cloudSendCode');$('cloudCode').value='123456';await submit('cloudVerifyCode');
+ assert.equal($('nativePlans').children.length,0);
+ assert.match($('nativeSubscriptionStatus').textContent,/unavailable/);
+ assert.equal(calls.filter(c=>c[0]==='purchase').length,0);
 });

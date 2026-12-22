@@ -10,7 +10,10 @@
     "build:cloud": "node scripts/build-cloud.mjs",
     "ios:build:device": "xcodebuild -project ios/App/App.xcodeproj -scheme App -configuration Release -sdk iphoneos -destination \"generic/platform=iOS\" -derivedDataPath build/DerivedData CODE_SIGNING_ALLOWED=NO build",
     "ios:archive": "xcodebuild -project ios/App/App.xcodeproj -scheme App -configuration Release -destination \"generic/platform=iOS\" -archivePath build/Truckload.xcarchive archive",
-    "ios:prepare": "npm test && npm run build:cloud && npm run ios:sync"
+    "ios:prepare": "npm test && npm run build:cloud && npm run ios:sync",
+    "ios:archive:signed": "bash scripts/archive-ios-release.sh",
+    "ios:validate:archive": "bash scripts/validate-ios-archive.sh",
+    "ios:subscription:sandbox": "node scripts/prepare-subscription-sandbox.mjs"
   },
   "dependencies": {
     "@capacitor/core": "^7.0.0",

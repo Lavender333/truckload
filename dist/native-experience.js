@@ -21,6 +21,11 @@
     purchase: (productId, accountId) => invoke('purchase', {productId, accountId}),
     restore: (accountId, sync = false) => invoke('restore', {accountId, sync}),
     finish: (transactionId, accountId) => invoke('finish', {transactionId, accountId}),
-    manage: () => invoke('manage')
+    manage: () => invoke('manage'),
+    onSubscriptionUpdated: callback => {
+      const bridge=native();
+      if (typeof bridge?.addListener !== 'function') return Promise.resolve(null);
+      return Promise.resolve(bridge.addListener('subscriptionUpdated', callback));
+    }
   });
 })();
