@@ -40,6 +40,7 @@ function showRatecon(doc){
  window.setActiveRatecon(doc.id,doc.name);
  clearEstimate();
  $('loadDetails').open=false;
+ $('routeAddresses').open=Boolean(doc.fields.pickupAddress||doc.fields.deliveryAddress);
  $('extractionNote').textContent=doc.note;
  $('rateconText').textContent=doc.text||'No text extracted. View the original document.';
  $('rateconImage').innerHTML=doc.type.startsWith('image/')?`<img src="${fileURL(doc)}" alt="Uploaded rate confirmation for review">`:'';

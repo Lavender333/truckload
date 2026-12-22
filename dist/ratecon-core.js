@@ -1,4 +1,62 @@
 (function(root){
+
+// Street addresses are accepted only inside an explicitly identified stop.
+// Keep city/state in route fields and street/unit in the separate address fields.
+function suggestStopAddresses(lines,result){
+ const headings={
+  origin:/^(?:(?:pick\s*up|shipper|ship\s*from|origin)(?:\s+(?:location|address|stop))?(?:\s*#?\d+)?|PU\s*\d+)\s*(?:[:\-]\s*(.*)|\s+(?=Name\s*:)(.*)|$)/i,
+  destination:/^(?:(?:delivery|deliver\s*to|consignee|receiver|ship\s*to|destination)(?:\s+(?:location|address|stop))?(?:\s*#?\d+)?|(?:SO|DEL)\s*\d+)\s*(?:[:\-]\s*(.*)|\s+(?=Name\s*:)(.*)|$)/i
+ };
+ const region='(?:AL|AK|AZ|AR|CA|CO|CT|DE|DC|FL|GA|HI|ID|IL|IN|IA|KS|KY|LA|ME|MD|MA|MI|MN|MS|MO|MT|NE|NV|NH|NJ|NM|NY|NC|ND|OH|OK|OR|PA|RI|SC|SD|TN|TX|UT|VT|VA|WA|WV|WI|WY|AB|BC|MB|NB|NL|NS|NT|NU|ON|PE|QC|SK|YT|PR)';
+ const postal='(?:\\d{5}(?:-\\d{4})?|[A-Z]\\d[A-Z]\\s?\\d[A-Z]\\d)';
+ const cityPattern=new RegExp("^([A-Za-zÀ-ÿ][A-Za-zÀ-ÿ .'’-]{0,79}?)(?:,\\s*|\\s+)("+region+")(?:\\s+("+postal+"))?$","i");
+ const streetPattern=/^\d{1,7}[A-Za-z]?\s+[\wÀ-ÿ .#'’/-]{1,110}\b(?:street|st|avenue|ave|road|rd|drive|dr|boulevard|blvd|lane|ln|court|ct|circle|cir|way|parkway|pkwy|highway|hwy|trail|trl|terrace|ter|place|pl|route|rte|pike)\.?(?:\s+(?:N|S|E|W|NE|NW|SE|SW))?(?:\s*,?\s*(?:suite|ste|apt|unit|bldg|building|#)\s*[\w-]+)?$/i;
+ const unitPattern=/^(?:suite|ste|apt|unit|bldg|building|#)\s*[\w-]+$/i;
+ const boundary=/^(?:broker|carrier|billing|bill\s*to|remit\s*to|shipper|consignee|pickup|pick up|delivery|ship from|ship to|destination|origin|receiver|PU\s*\d+|SO\s*\d+|DEL\s*\d+|load|total|rate|weight|equipment|commodity|mileage|miles|notes|instructions|terms|payment)\b/i;
+ const clean=v=>v.replace(/^\s*(?:street(?: address)?|address(?:\s*1)?|location)\s*:\s*/i,'').split(/\s{2,}|\s+(?=(?:Contact|Phone|Date|Appointment|Driver Load)\s*:)|\s+(?=\d{1,2}\/\d{1,2}\/\d{2,4}\b)/i)[0].trim();
+ const normalizeCity=v=>{const m=v.match(cityPattern);return m?m[1].trim()+', '+m[2].toUpperCase()+(m[3]?' '+m[3].toUpperCase():''):'';};
+ const unique=a=>[...new Set(a.filter(Boolean))];
+ for(const [key,heading] of Object.entries(headings)){
+  const blocks=[];
+  for(let i=0;i<lines.length;i++){
+   const m=lines[i].match(heading);if(!m)continue;
+   const parts=[m[1]||m[2]||''];
+   for(let j=i+1;j<Math.min(i+7,lines.length);j++){
+    if(boundary.test(lines[j])||/^(?:\d{1,2}\/\d{1,2}\/\d{2,4}|\d{4}-\d{2}-\d{2})/.test(lines[j]))break;
+    parts.push(lines[j]);
+   }
+   const streets=[],cities=[];
+   for(const part of parts){
+    const value=clean(part);if(!value||/^(?:name|phone|contact|date|appointment|hours)\s*:/i.test(value))continue;
+    if(streetPattern.test(value)){streets.push(value);continue;}
+    const city=normalizeCity(value);if(city){cities.push(city);continue;}
+    if(unitPattern.test(value)&&streets.length) {streets[streets.length-1]+=', '+value;continue;}
+    // A one-line postal address uses commas between street, optional unit, and city.
+    const segments=value.split(/\s*,\s*/);
+    for(let n=1;n<segments.length;n++){
+     const street=segments.slice(0,n).join(', '),route=normalizeCity(segments.slice(n).join(', '));
+     if(streetPattern.test(street)&&route){streets.push(street);cities.push(route);break;}
+    }
+   }
+   blocks.push({streets:unique(streets),cities:unique(cities)});
+  }
+  const addressKey=key==='origin'?'pickupAddress':'deliveryAddress';
+  if(!blocks.length)continue;
+  const streets=unique(blocks.flatMap(b=>b.streets)),cities=unique(blocks.flatMap(b=>b.cities));
+  if(streets.length>1||cities.length>1||(blocks.length>1&&blocks.some(b=>!b.streets.length)&&streets.length)){
+   result[key]='';result[addressKey]='';
+   const warning='Multiple or incomplete '+(key==='origin'?'pickup':'delivery')+' stops found. Confirm the correct address.';
+   if(!result.warnings.includes(warning))result.warnings.push(warning);
+   continue;
+  }
+  if(streets.length===1){
+   result[addressKey]=streets[0];
+   if(cities.length===0)result[key]='';
+  }
+  if(cities.length===1)result[key]=cities[0];
+ }
+}
+
 function suggest(raw){
  const text=String(raw).replace(/\u00a0/g,' ').replace(/[–—]/g,'-');
  // Split common inline labels without treating arbitrary numbers as rates.
@@ -25,6 +83,7 @@ function suggest(raw){
  }
  const dateTime=s=>{const m=s.match(/\b(\d{1,2})\/(\d{1,2})\/(\d{4})\s+(\d{2}):?(\d{2})\b/);if(!m)return '';const [_,mo,day,year,hour,min]=m;if(+mo>12||+day>31||+hour>23||+min>59)return '';return `${year}-${mo.padStart(2,'0')}-${day.padStart(2,'0')}T${hour}:${min}`;};
  for(const [prefix,marker] of [['pickup',/^(?:PU|Pick\s*up)\s*\d+\b/i],['delivery',/^(?:SO|DEL|Delivery)\s*\d+\b/i]]){const blocks=lines.map((line,i)=>({line,i})).filter(x=>marker.test(x.line));if(blocks.length===1){const {line,i}=blocks[0];result[prefix+'At']=dateTime(line);const address=lines.slice(i+1,i+4).find(l=>/^Address:/i.test(l));if(address)result[prefix+'Address']=address.replace(/^Address:\s*/i,'').split(/\s{2,}|\s+\d{1,2}\/\d{1,2}\/\d{4}/)[0].trim();}}
+ suggestStopAddresses(lines,result);
  const weights=unique([...text.matchAll(/\bWeight:\s*([\d,]+(?:\.\d+)?)/gi)].map(m=>number(m[1])));if(weights.length===1&&weights[0]>0)result.weight=weights[0];
  const trailers=unique([...text.matchAll(/\bTrailer:\s*([A-Za-z][A-Za-z -]{0,30}?)(?=\s{2,}|\n|$)/g)].map(m=>m[1].trim()));if(trailers.length===1)result.equipment=trailers[0];
  const rates=unique(pay),distances=unique(miles);if(rates.length===1)result.pay=rates[0];else if(rates.length>1)result.warnings.push('Different totals found. Confirm the final carrier payment.');if(distances.length===1)result.miles=distances[0];else if(distances.length>1)result.warnings.push('Different mileage values found. Confirm loaded miles.');
