@@ -8,7 +8,10 @@ const panel = $('cloudAccount');
 let user = null, revision = null, busy = false, settingPassword = false, authMode = 'create', pendingEmail = '';
 const configured = !!(config?.enabled && config.url && config.publishableKey);
 const native = window.TruckloadNative;
-const capabilities = native?.isIOS ? await native.capabilities() : {};
+const isNative = native?.isIOS === true;
+const capabilities = isNative ? await native.capabilities() : {};
+let emailExpanded = false;
+if (isNative) authMode = 'email';
 const appleEnabled = configured && capabilities.appleSignIn === true;
 const subscriptionEnabled = appleEnabled && capabilities.subscriptions === true;
 let storeReady = false;
@@ -17,7 +20,11 @@ const client = configured ? createClient(config.url, config.publishableKey, {
 }) : null;
 function render() {
   panel.querySelectorAll('button,input,select').forEach(el => { el.disabled = busy || !configured; });
+  $('nativeWelcome').hidden = !isNative || emailExpanded;
   $('nativeAppleAuth').hidden = !appleEnabled;
+  $('nativeEmailBack').hidden = !isNative || !emailExpanded;
+  $('webAuthChoices').hidden = isNative;
+  $('cloudAuthIntro').hidden = isNative && !emailExpanded;
   $('nativeSubscription').hidden = !subscriptionEnabled || !user || settingPassword;
   $('nativeRestore').disabled = busy || !subscriptionEnabled || !user;
   $('nativeManage').disabled = busy || !subscriptionEnabled || !user;
@@ -25,13 +32,13 @@ function render() {
   $('cloudSignedIn').hidden = !user || settingPassword;
   $('cloudSetPassword').hidden = !settingPassword;
   $('cloudAuthForms').hidden = !!user || settingPassword;
-  $('cloudPasswordLogin').hidden = authMode !== 'signin';
-  $('cloudCodeFlow').hidden = authMode === 'signin';
+  $('cloudPasswordLogin').hidden = isNative || authMode !== 'signin';
+  $('cloudCodeFlow').hidden = authMode === 'signin' || (isNative && !emailExpanded);
   $('cloudSendCode').hidden = !!pendingEmail;
   $('cloudVerifyCode').hidden = !pendingEmail;
   $('cloudChooseCreate').setAttribute('aria-pressed',String(authMode==='create'));
   $('cloudChooseSignIn').setAttribute('aria-pressed',String(authMode==='signin'));
-  $('cloudAuthIntro').textContent=authMode==='create'?'Create an account for optional cloud backup.':authMode==='reset'?'Get an email code to reset your password.':'Sign in to access your cloud backup.';
+  $('cloudAuthIntro').textContent=isNative?'Enter your email to receive a sign-in code. We’ll create your account if you’re new.':authMode==='create'?'Create an account for optional cloud backup.':authMode==='reset'?'Get an email code to reset your password.':'Sign in to access your cloud backup.';
   $('cloudIdentity').textContent = user ? 'Signed in as ' + (user.email || 'Apple account') : '';
   $('cloudRequestAccount').disabled = busy || !user;
 }
@@ -67,16 +74,24 @@ function download(payload) {
   document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(url), 10000);
 }
 function chooseAuth(mode){
- if(busy)return;authMode=mode;pendingEmail='';$('cloudCode').value='';$('cloudLoginPassword').value='';$('cloudAuthMode').value=mode;
+ if(busy||isNative)return;authMode=mode;pendingEmail='';$('cloudCode').value='';$('cloudLoginPassword').value='';$('cloudAuthMode').value=mode;
  status.textContent='';render();
 }
+$('nativeContinueEmail').onclick=()=>{
+ if(busy||!isNative)return;
+ emailExpanded=true;authMode='email';$('cloudAuthMode').value='email';status.textContent='';render();$('cloudEmail').focus();
+};
+$('nativeEmailBack').onclick=()=>{
+ if(busy||!isNative)return;
+ emailExpanded=false;pendingEmail='';$('cloudCode').value='';$('cloudCodeDestination').textContent='';status.textContent='';render();$('nativeContinueEmail').focus();
+};
 $('cloudChooseCreate').onclick=()=>chooseAuth('create');
 $('cloudChooseSignIn').onclick=()=>chooseAuth('signin');
 $('cloudForgotPassword').onclick=()=>{chooseAuth('reset');$('cloudEmail').value=$('cloudLoginEmail').value.trim();};
 $('cloudChangeEmail').onclick=()=>{pendingEmail='';$('cloudCode').value='';status.textContent='Enter the email address you want to use.';render();};
 async function sendCode(){
  const email=pendingEmail||$('cloudEmail').value.trim().toLowerCase();
- const {error}=await client.auth.signInWithOtp({email,options:{shouldCreateUser:authMode==='create'}});
+ const {error}=await client.auth.signInWithOtp({email,options:{shouldCreateUser:authMode==='create'||authMode==='email'}});
  if(error){reportFailure('email_request_failed');throw Error(error.status===429?'Please wait a minute before requesting another code.':(!error.status||error.name==='AuthRetryableFetchError')?'The account service could not be reached. Check your connection or try again later. Your local trips are still available.':error.status>=500?'The email service is temporarily unavailable. Please try again later.':'We could not send a verification code. Check your email address and try again.');}
  pendingEmail=email;$('cloudCodeDestination').textContent='Enter the code sent to '+email+'.';
  status.textContent='Check your inbox and spam folder. Codes expire after 10 minutes.';
@@ -88,8 +103,12 @@ $('cloudVerifyCode').onsubmit = event => {
   run(async () => {
     if(!email)throw Error('Request an email code first.');
     const { data, error } = await client.auth.verifyOtp({ email, token, type: 'email' });
-    if (error || !data.user) throw Error('That code could not be verified. Check the code or request a new one.');
-    user = data.user; settingPassword = true; $('cloudCode').value = ''; $('cloudConsent').checked = false;
+    if (error || !data.user || data.user.is_anonymous) throw Error('That code could not be verified. Check the code or request a new one.');
+    user = data.user; $('cloudCode').value = ''; $('cloudConsent').checked = false;
+    if(isNative && authMode==='email'){
+      settingPassword=false;emailExpanded=false;$('cloudEmail').value='';native.haptic('success');await signedIn('You’re signed in.');return;
+    }
+    settingPassword = true;
     status.textContent = 'Email verified. Choose your password to continue.';
   });
 };
@@ -122,7 +141,7 @@ $('cloudSignOut').onclick = () => run(async () => {
   const { error } = await client.auth.signOut({ scope: 'local' });
   if (error) throw error;
   storeReady=false; $('nativePlans').replaceChildren(); $('nativeSubscriptionStatus').textContent='';
-  user = null; revision = null; settingPassword = false; pendingEmail='';authMode='signin'; $('cloudSupportUpdates').replaceChildren(); $('cloudRequests').replaceChildren(); $('cloudConsent').checked = false;
+  user = null; revision = null; settingPassword = false; pendingEmail='';authMode=isNative?'email':'signin';emailExpanded=false;$('cloudEmail').value='';$('cloudCode').value=''; $('cloudSupportUpdates').replaceChildren(); $('cloudRequests').replaceChildren(); $('cloudConsent').checked = false;
   status.textContent = 'Signed out. Local trips and documents remain on this device. Use your own device.';
 });
 $('cloudRefresh').onclick = () => run(async () => { await currentUser(); await refreshBackup(); status.textContent = 'Cloud backup status refreshed.'; });
