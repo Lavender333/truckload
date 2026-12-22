@@ -1,13 +1,15 @@
-# Truckload: Xcode 26 and subscription sandbox — review candidate
-December 22, 2026. Base: published commit 0496ba75c8c46bdac80bcc79efa0f03c013f576e.
+# Truckload: Xcode 27 and subscription sandbox — review candidate
+December 22, 2026. Xcode 27 / iOS 15 minimum update.
 The approval requirement is unchanged: no push, deployment, billing activation,
 App Store upload or production data changes without owner approval.
 
 ## Xcode workflow
-The GitHub workflow selects Xcode 26.3 explicitly on macOS 15 arm64. It checks
-Xcode and both iOS SDK versions before the existing test and unsigned builds.
-The old run used Xcode 16.4, despite passing. The next workflow must pass again
-with Xcode 26.3; this has not yet been run.
+The GitHub workflow selects the Apple Silicon xcode-27 hosted runner. It checks
+Xcode and both iOS SDK versions before the existing tests and unsigned builds,
+and verifies the built app SDK and minimum iOS version. All native deployment
+targets are iOS 15.0; Capacitor regenerates the SPM manifest from the project.
+The Xcode 27 build and device tests must still pass. Devices below iOS 15 will
+no longer be supported.
 
 ## Signed archive on the owner's Mac
 1. In Xcode Settings > Accounts, confirm True Lavender LLC is signed in.
@@ -20,7 +22,7 @@ with Xcode 26.3; this has not yet been run.
    ```
    Replace the placeholder with the actual unused number, without angle brackets.
 4. The command runs tests, syncs the web assets, archives with automatic signing,
-   and checks the app signature, team, bundle ID and iOS SDK. It does not upload.
+   and checks the app signature, team, bundle ID, iOS SDK and minimum iOS version. It does not upload.
    A sandbox-enabled archive is rejected by this public-archive checker.
 5. In Xcode Organizer choose the archive, then Validate App and review the results
    (select the appropriate distribution signing and profile if prompted).
@@ -58,7 +60,7 @@ receipts are not equivalent to Sandbox-signed transaction receipts.
    Configure its server-side Apple credentials as described in NATIVE_APP_INTEGRATION.md,
    with APPLE_STORE_ENVIRONMENT=Sandbox and APPLE_SUBSCRIPTIONS_ENABLED=true.
    Do not copy production data, private keys, or the service role key into the app.
-2. From the approved complete checkout (Node 22+, Xcode 26+), run:
+2. From the approved complete checkout (Node 22+, Xcode 27+), run:
    ```sh
    export TRUCKLOAD_STAGING_SUPABASE_URL='https://your-staging-ref.supabase.co'
    export TRUCKLOAD_STAGING_SUPABASE_PUBLISHABLE_KEY='sb_publishable_...'

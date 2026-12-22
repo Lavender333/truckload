@@ -26,7 +26,7 @@ on:
       - '.github/workflows/ios-project.yml'
 jobs:
   ios:
-    runs-on: macos-15
+    runs-on: xcode-27
     permissions:
       contents: read
     steps:
@@ -34,10 +34,9 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
-      - name: Select Xcode 26.3 and verify Apple SDKs
+      - name: Verify Xcode 27 and Apple SDKs
         run: |
           set -euo pipefail
-          sudo xcode-select --switch /Applications/Xcode_26.3.app/Contents/Developer
           xcodebuild -version
           xcodebuild -version -sdk iphoneos SDKVersion
           xcodebuild -version -sdk iphonesimulator SDKVersion
@@ -56,6 +55,11 @@ jobs:
           npm run ios:build:simulator
       - name: Build unsigned iPhone Release app
         run: npm run ios:build:device
+      - name: Verify Release binary SDK and deployment target
+        run: |
+          set -euo pipefail
+          plist=build/DerivedData/Build/Products/Release-iphoneos/App.app/Info.plist
+          bash scripts/check-ios-archive-versions.sh "$(/usr/libexec/PlistBuddy -c 'Print :DTSDKName' "$plist")" "$(/usr/libexec/PlistBuddy -c 'Print :MinimumOSVersion' "$plist")"
       - name: Package Xcode project
         run: zip -qry truckload-ios-xcode-project.zip ios
       - name: Upload Xcode project

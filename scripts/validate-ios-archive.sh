@@ -6,8 +6,7 @@ app="$archive/Products/Applications/App.app"
 [[ -d "$app" && -f "$app/Info.plist" ]] || { echo 'Missing app in archive' >&2; exit 1; }
 get() { /usr/libexec/PlistBuddy -c "Print :$1" "$app/Info.plist"; }
 [[ "$(get CFBundleIdentifier)" == 'online.truelavender.truckload' ]]
-sdk="$(get DTSDKName)"
-[[ "$sdk" =~ ^iphoneos([0-9]+)([.][0-9]+)*$ ]] && (( BASH_REMATCH[1] >= 26 ))
+bash "$(dirname "$0")/check-ios-archive-versions.sh" "$(get DTSDKName)" "$(get MinimumOSVersion)"
 [[ "$(get DTPlatformName)" == iphoneos ]]
 [[ "$(get TruckloadSubscriptionsEnabled)" == false ]] || { echo "Sandbox subscriptions enabled; not a public release candidate." >&2; exit 1; }
 installer="$(get CFBundleExecutable)"
@@ -18,5 +17,5 @@ grep -qx 'TeamIdentifier=24YM7QGF6R' <<< "$details"
 # Apple may sign an archive with a development identity before Organizer distribution;
 # do not mistake that for an exported App Store distribution package.
 grep -q '^Authority=' <<< "$details"
-echo "Signed archive locally validated (bundle, SDK, web assets, signature, team)."
+echo "Signed archive locally validated (bundle, SDK, minimum iOS, web assets, signature, team)."
 echo 'Distribution signing and Apple server validation must be verified in Organizer.'

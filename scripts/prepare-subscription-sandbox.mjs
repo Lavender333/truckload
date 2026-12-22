@@ -5,7 +5,7 @@ import {cpSync,existsSync,mkdirSync,readFileSync,writeFileSync} from 'node:fs';
 import {resolve} from 'node:path';
 import vm from 'node:vm';
 const run=(command,args)=>execFileSync(command,args,{stdio:'inherit'});
-if(process.platform!=='darwin') throw Error('Run on a Mac with Xcode 26 or later.');
+if(process.platform!=='darwin') throw Error('Run on a Mac with Xcode 27 or later.');
 const workspace=resolve('build/subscription-sandbox');
 if(existsSync(workspace)) throw Error('Sandbox project already exists. Move it aside before preparing a fresh copy.');
 const url=new URL(process.env.TRUCKLOAD_STAGING_SUPABASE_URL||'');
