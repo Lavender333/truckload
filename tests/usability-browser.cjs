@@ -67,6 +67,12 @@ const server=createServer(async(req,res)=>{try{const url=new URL(req.url,'http:/
  assert.notEqual(await nav.evaluate(e=>e.style.getPropertyValue('--tab-x')),initialX);
  assert.match(await nav.evaluate(e=>getComputedStyle(e,'::before').transitionDuration),/0.15s/);
  assert.equal(await page.locator('#cloudDeletion').isVisible(),false);
+ assert.deepEqual(await page.locator('#appearanceChoice option').evaluateAll(es=>es.map(e=>e.value)),['light','dark']);
+ await page.locator('#appearanceChoice').selectOption('dark');assert.equal(await page.locator('html').getAttribute('data-theme'),'dark');
+ assert.equal(await page.evaluate(()=>localStorage.getItem('truckload-appearance-v1')),'dark');
+ await page.locator('#appearanceChoice').selectOption('light');assert.equal(await page.locator('html').getAttribute('data-theme'),'light');
+ assert.equal(await page.evaluate(()=>localStorage.getItem('truckload-appearance-v1')),'light');
+
  assert.equal(await page.locator('#analyticsPreferences').evaluate(e=>e.closest('.page').id),'account');
  await page.locator('#analyticsPreferences').click();assert(await page.locator('#analyticsConsent').isVisible());
  assert(await page.locator('#cloudDeletion').evaluate(e=>e===e.parentElement.lastElementChild));
