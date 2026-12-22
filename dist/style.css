@@ -440,3 +440,140 @@ html[data-theme="dark"] #nativeWelcome .native-apple-button:hover{background:#e9
 #profileAddressDetails{margin:12px 0}
 #profileAddressDetails .profile-address-grid{margin-top:12px}
 #profileAddressDetails .profile-address-full{grid-column:1/-1;min-width:0}
+
+/* Calculator: two entry paths, essential fields and a live result. */
+#plan .scan-choice{background:var(--amber);border:1px solid #c68a2d;color:#17232e;border-radius:16px;margin-bottom:10px}
+#plan .scan-choice>summary{font-size:1.125rem;font-weight:750;min-height:58px}
+#plan .scan-choice>summary::before{background:#17232e;color:var(--amber)}
+#plan .scan-choice>summary::after{border-color:#17232e}
+#plan .scan-choice[open]{background:var(--surface);color:var(--ink)}
+html[data-theme="dark"] #plan .scan-choice[open]{color:#edf3f8}
+html[data-theme="dark"] #plan .scan-choice[open]>summary::after{border-color:var(--amber)}
+#manualEntry{display:block;width:100%;margin:0 0 18px;background:var(--surface);color:var(--ink);border:1px solid var(--line);min-height:52px;font-size:1rem}
+html[data-theme="dark"] #manualEntry{color:#edf3f8}
+#plan label,#plan input,#plan select,#plan button,#plan details>summary,#account label,#account button,#account summary{font-size:1rem}
+#plan .hint,#plan .estimate-disclaimer{font-size:1rem;line-height:1.5}
+#plan .route-fields,#plan .load-essentials{gap:0 12px}
+#plan .load-essentials{grid-template-columns:repeat(2,minmax(0,1fr))}
+#plan .load-essentials label{min-width:0}
+#plan .card-title{margin-bottom:12px}
+#plan .result{background:#17232e;scroll-margin-top:16px}
+#plan .result .eyebrow{font-size:1rem;letter-spacing:.06em;color:#dce6ee}
+#plan .result .amount{overflow-wrap:anywhere}
+#plan .result .metrics{grid-template-columns:repeat(2,minmax(0,1fr))}
+#plan .result .metrics>div:last-child{grid-column:1/-1}
+#plan .result .metrics small{font-size:1rem}
+.estimate-actions{background:var(--surface);border-top:1px solid var(--line);padding-top:12px}
+.live-estimate{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:8px;font-size:1rem}
+.live-estimate strong{font-size:1.25rem;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
+#cloudDeletion{border-color:var(--line)}
+#cloudDeletion>summary{font-weight:700;min-height:44px;cursor:pointer}
+#cloudDeletion .check{margin:16px 0}
+#cloudRequestAccount{border:1px solid var(--control-border);min-height:52px}
+@media(min-width:1101px){#tripColumns .result{position:sticky;top:16px}}
+@media(max-width:790px){
+ #plan .estimate-actions{position:sticky;bottom:calc(76px + env(safe-area-inset-bottom,0px));z-index:3;padding:12px 0 8px;box-shadow:0 -8px 18px var(--surface)}
+ #plan .result{scroll-margin-bottom:100px}
+ #plan .route-fields label,#plan .load-essentials label{margin-bottom:12px}
+ #plan .result .metrics b{font-size:1.3rem}
+ #plan .load-essentials input{min-width:0}
+ nav>button{min-height:60px;font-size:clamp(.75rem,3.25vw,.875rem)}
+}
+@media print{#plan .estimate-actions,#manualEntry{position:static;box-shadow:none}}
+@media(max-width:790px){
+ body:has(#plan:not([hidden])) #toast{bottom:calc(183px + env(safe-area-inset-bottom,0px))}
+}
+
+/* Driver dashboard reference: separate Route and Load cards, a calm result and matching night mode. */
+:root{--radius-card:12px;--radius-control:12px;--paper:#f3f4f5}
+html[data-theme="dark"]{--paper:#101820;--surface:#1c2934}
+#plan h1,#plan .calculate-intro{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+#plan .scan-choice{border-radius:12px;margin-bottom:0;background:#ffbd45;border-color:#ffbd45}
+#plan .scan-choice>summary{justify-content:center;min-height:58px;color:#17232e}
+#plan .scan-choice>summary::before{display:none}
+#plan .scan-choice>summary::after{margin-left:2px}
+#plan .scan-choice[open]>summary{color:inherit}
+#plan #manualEntry{background:transparent;color:var(--muted);border:0;margin:0 0 6px;min-height:44px;font-weight:550}
+#plan #manualEntry:hover{color:var(--ink);text-decoration:underline}
+html[data-theme="dark"] #plan #manualEntry:hover{color:#edf3f8}
+#plan .calculator-form{background:transparent;border:0;box-shadow:none}
+#plan .calculator-card{border-radius:12px;box-shadow:none;margin:0 0 12px;padding:16px}
+#plan .calculator-card h2{font-size:1.125rem;line-height:1.25;margin:0 0 12px}
+#plan .calculator-card label{font-weight:550;margin-bottom:8px}
+#plan .calculator-card label:last-child{margin-bottom:0}
+#plan .calculator-card input{font-size:1.125rem;font-weight:600;min-height:48px;margin-top:4px}
+#plan .calculator-options{border-radius:12px;padding:0 16px;margin:0 0 10px;box-shadow:none}
+#plan .calculator-options[open]{padding-bottom:12px}
+#plan .calculator-options>summary{justify-content:flex-start}
+#plan .calculator-options>summary::after{margin-left:auto}
+#plan .calculator-options#tripExpenses>summary::after{margin-left:0}
+#plan .running-expenses{margin-left:auto;font-variant-numeric:tabular-nums}
+#plan #currentAssumptions{font-size:1rem;border:0;padding:0 4px;margin:12px 0;color:var(--muted)}
+#plan .estimate-actions{background:var(--paper);border:0;padding:10px 0}
+#plan .estimate-actions .primary{background:#17232e;color:white;justify-content:center;min-height:56px}
+html[data-theme="dark"] #plan .estimate-actions .primary{background:#edf3f8;color:#17232e}
+#plan .estimate-actions .primary:disabled{opacity:.55}
+#plan .result{background:var(--surface);color:#17232e;border:1px solid var(--line);border-radius:12px;box-shadow:none}
+html[data-theme="dark"] #plan .result{color:#edf3f8}
+#plan .result .result-hero{text-align:center;padding:8px 0 16px}
+#plan .result .result-route{font-size:1rem;font-weight:650;margin:0 0 14px;color:inherit;overflow-wrap:anywhere}
+#plan .result .eyebrow{color:var(--muted);text-transform:none;letter-spacing:0;font-weight:600}
+#plan .result .amount{font-size:clamp(44px,9vw,66px);margin:12px 0;color:inherit}
+#plan .result .positive-amount{color:#12623d}
+#plan .result .loss-amount{color:#a32924}
+html[data-theme="dark"] #plan .result .positive-amount{color:#a9f2c9}
+html[data-theme="dark"] #plan .result .loss-amount{color:#ffc2bc}
+#plan .result small,#plan .result .estimate-disclaimer,#plan .result .hint{color:var(--muted)}
+#plan .target-verdict{font-size:1.125rem;color:inherit;margin-top:6px}
+#plan .target-verdict small{display:block;font-size:1rem;font-weight:400;margin-top:6px}
+#plan .result .metrics{padding:0 0 12px;gap:10px}
+#plan .result .metrics>div{background:var(--paper);color:inherit;border:1px solid var(--line);border-radius:12px;padding:12px}
+#plan .result .metrics b{font-size:clamp(20px,5vw,30px)}
+#plan .result .goal{background:var(--paper);color:inherit;border:1px solid var(--line)}
+#plan .result .estimate-disclaimer{margin:12px 0}
+#plan .result #saveTrip{background:var(--amber);color:#17232e}
+#plan .result #saveTrip:disabled{background:var(--paper);color:var(--muted);border:1px solid var(--line)}
+#plan .result .result-secondary,#plan .result-breakdown>summary{color:inherit}
+#plan .result .result-secondary:hover{background:var(--paper)}
+#plan .result-breakdown,#plan .result .breakdown{border-color:var(--line)}
+#plan .result .breakdown .row{color:inherit;font-size:1rem}
+#plan .result .note.warning{color:#634314;background:#fff0d2}
+html[data-theme="dark"] #plan .result .note.warning{color:#fff0d2;background:#3d3020}
+@media(max-width:790px){
+ #plan .calculator-card{padding:14px}
+ #plan .route-fields{gap:0}
+ #plan .calculator-card .route-fields label{margin-bottom:8px}
+ #plan .calculator-card .route-fields label:last-child{margin-bottom:0}
+ #plan .estimate-actions{box-shadow:0 -8px 15px var(--paper)}
+ #plan .result .metrics b{font-size:clamp(20px,6.5vw,28px)}
+}
+#plan .result>p:not(.note){color:var(--muted)}
+#plan .result .estimate-disclaimer{color:var(--muted)}
+
+/* Small, purposeful motion for cab-friendly feedback. */
+button{transition:background-color 150ms ease-out,transform 100ms ease-out}
+button:not(:disabled):active{transform:scale(.97)}
+#plan #tripExpenses>summary::after{content:'+';width:auto;height:auto;border:0;transform:none;color:var(--muted);font-size:1.5rem;line-height:1;font-weight:500;margin-right:0}
+#plan #tripExpenses[open]>summary::after{content:'−';transform:none}
+#expenseContents{display:flow-root}
+#plan .result:not([hidden]){animation:result-rise 250ms ease-out}
+@keyframes result-rise{from{opacity:0;transform:translateY(12px)}to{opacity:1;transform:translateY(0)}}
+.scan-progress{display:grid;gap:8px;margin:14px 0;font-size:1rem;font-weight:650}
+.scan-progress progress{display:block;width:100%;height:10px;accent-color:var(--amber)}
+.scan-recovery{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin:12px 0}
+.scan-recovery button{min-height:48px}
+#retryFailedScan{background:var(--amber);color:#17232e}
+nav[data-motion-highlight]{position:relative;isolation:isolate}
+nav[data-motion-highlight]::before{content:'';position:absolute;z-index:-1;left:0;top:0;width:var(--tab-width);height:var(--tab-height);transform:translate(var(--tab-x),var(--tab-y));border-radius:12px;background:var(--amber);pointer-events:none;transition:transform 150ms ease-out,width 150ms ease-out,height 150ms ease-out}
+nav[data-motion-highlight] button.active{background:transparent;box-shadow:none}
+html[data-theme="dark"] nav[data-motion-highlight] button.active{background:transparent}
+@media(max-width:790px){
+ nav[data-motion-highlight]::before{background:#fff0d2}
+ html[data-theme="dark"] nav[data-motion-highlight]::before{background:#4a3820}
+}
+@media(prefers-reduced-motion:reduce){
+ *,*::before,*::after{scroll-behavior:auto!important;animation-duration:0s!important;transition-duration:0s!important}
+ button:not(:disabled):active{transform:none}
+ #plan .result:not([hidden]){animation:none}
+ .scan-progress progress{display:none}
+}

@@ -8,14 +8,14 @@ const data=new Map(),ctx={document:{getElementById(id){assert.ok(nodes[id],'Miss
 for(const file of ['trip-core.js','fuel-core.js','app.js','connections.js'])vm.runInContext(fs.readFileSync('dist/'+file,'utf8'),ctx,{filename:file});
 assert.equal(nodes.result.hidden,true,'No empty estimate card on initial load');
 Object.assign(nodes.origin,{value:'Atlanta'});nodes.destination.value='Orlando';nodes.pay.value='2200';nodes.miles.value='700';nodes.deadhead.value='50';nodes.days.value='2';nodes.lumperPayer.value='unknown';
-vm.runInContext('calculate()',ctx);assert.equal(nodes.result.hidden,false,'Estimate card appears when calculated');assert.match(nodes.result.innerHTML,/ESTIMATED EARNINGS THIS TRIP/);assert.match(nodes.result.innerHTML,/<details class="result-breakdown"><summary>Trip expense breakdown/);assert.match(nodes.result.innerHTML,/Lumper cost or payer is pending/);assert.doesNotMatch(nodes.result.innerHTML,/Maintenance reserve|Fixed overhead|BEFORE INCOME TAX/);nodes.saveTrip.onclick();nodes.saveTrip.onclick();assert.equal(JSON.parse(data.get('sagi-trips')).length,1);assert.equal(nodes.saveTrip.disabled,true);assert.equal(nodes.viewSavedEstimate.hidden,false);vm.runInContext("tab('saved');tab('dashboard');tab('business')",ctx);assert.match(nodes.dashboardTotals.innerHTML,/1 saved trips are not finalized/);assert.match(nodes.savedList.innerHTML,/Final lumper cost/);assert.match(nodes.savedList.innerHTML,/Expenses Pending/);assert.match(nodes.savedList.innerHTML,/Complete Trip &amp; Enter Actual Expenses/);assert.match(nodes.savedList.innerHTML,/trip-status estimate/);assert.match(nodes.result.innerHTML,/Profit/);
+vm.runInContext('calculate()',ctx);assert.equal(nodes.result.hidden,false,'Estimate card appears when calculated');assert.match(nodes.result.innerHTML,/ESTIMATED PROFIT/);assert.match(nodes.result.innerHTML,/<details class="result-breakdown"><summary>Trip expense breakdown/);assert.match(nodes.result.innerHTML,/Lumper cost or payer is pending/);assert.doesNotMatch(nodes.result.innerHTML,/Maintenance reserve|Fixed overhead|BEFORE INCOME TAX/);nodes.saveTrip.onclick();nodes.saveTrip.onclick();assert.equal(JSON.parse(data.get('sagi-trips')).length,1);assert.equal(nodes.saveTrip.disabled,true);assert.equal(nodes.viewSavedEstimate.hidden,false);vm.runInContext("tab('saved');tab('dashboard');tab('business')",ctx);assert.match(nodes.dashboardTotals.innerHTML,/1 saved trips are not finalized/);assert.match(nodes.savedList.innerHTML,/Final lumper cost/);assert.match(nodes.savedList.innerHTML,/Expenses Pending/);assert.match(nodes.savedList.innerHTML,/Complete Trip &amp; Enter Actual Expenses/);assert.match(nodes.savedList.innerHTML,/trip-status estimate/);assert.match(nodes.result.innerHTML,/Profit/);
 nodes.purchaseGallons.value='10';nodes.purchaseTotal.value='40';nodes.purchaseProduct.value='DEF';nodes.manualFuelForm.onsubmit({preventDefault(){}});assert.equal(nodes.usePaidPrice.disabled,true);nodes.purchaseGallons.value='100';nodes.purchaseTotal.value='350';nodes.purchaseProduct.value='Diesel';nodes.manualFuelForm.onsubmit({preventDefault(){}});assert.equal(nodes.usePaidPrice.disabled,false);nodes.usePaidPrice.onclick();assert.equal(nodes.price.value,'3.500');assert.match(nodes.fuelTotals.innerHTML,/40.00/);
 nodes.businessFrom.value='2026-10-01';nodes.b_insurance.value='310';nodes.businessForm.onsubmit({preventDefault(){}});nodes.weekDate.value='2026-10-12';nodes.endDate.value='2026-10-18';vm.runInContext('renderDashboard()',ctx);assert.match(nodes.dashboardTotals.innerHTML,/70.00/);
 const html=fs.readFileSync('dist/index.html','utf8');assert.match(html,/<h1>Check numbers first<\/h1><p class="calculate-intro">Enter your load details to estimate profit\.<\/p>/);assert.equal((html.match(/Enter your load details to estimate profit\./g)||[]).length,1);assert.doesNotMatch(html,/YOUR TRIP AT A GLANCE/);for(const m of html.matchAll(/data-(?:tab|go)="([^"]+)"/g))assert.ok(nodes[m[1]],'Navigation target '+m[1]);assert.doesNotMatch(html,/data-tab="(?:lanes|fuel)"|id="(?:fees|extras)"/);
 console.log('PASS: script startup, estimate/save, tabs, pending finalization, separate DEF/diesel price, business budget/dashboard and navigation targets.');
 
 // Preserve familiar labels and test loss/completion states without changing math.
-assert.match(html,/Load pays \(\$\)/);assert.match(html,/Check numbers first/);assert.match(html,/No account is required to use the calculator/);
+assert.match(html,/Rate \(\$\)/);assert.match(html,/Check numbers first/);assert.match(html,/No account is required to use the calculator/);
 vm.runInContext("markFormChanged($('tripForm'))",ctx);assert.equal(vm.runInContext("dirtyForms.has($('tripForm'))",ctx),true);vm.runInContext("markFormSaved($('tripForm'))",ctx);assert.equal(vm.runInContext("dirtyForms.has($('tripForm'))",ctx),false);
 vm.runInContext("saved[0].actual={completedAt:'2026-10-18',pay:100,fuel:200,fuelGallons:40,defGallons:0,defCost:0,tolls:0,scale:0,reefer:0,parking:0,other:0,lumperPayer:'none',lumper:0};renderSaved()",ctx);assert.match(nodes.savedList.innerHTML,/trip-status completed/);assert.match(nodes.savedList.innerHTML,/trip-status loss/);assert.doesNotMatch(nodes.savedList.innerHTML,/Expenses Pending/);
 nodes.pay.value='100';vm.runInContext('calculate()',ctx);assert.match(nodes.result.innerHTML,/loss-amount/);assert.match(nodes.result.innerHTML,/result-status loss/);assert.match(nodes.currentAssumptions.textContent,/Defaults: \$3.50\/gal and 6.5 MPG/);
@@ -27,3 +27,36 @@ vm.runInContext("saved[0].actual.pay=200;renderSaved()",ctx);assert.match(nodes.
 ctx.invalidField={parentElement:{tagName:'DIV',parentElement:{tagName:'DETAILS',open:false,parentElement:null}}};
 vm.runInContext('revealInvalidField(invalidField)',ctx);assert.equal(ctx.invalidField.parentElement.parentElement.open,true);
 assert.ok(html.indexOf('id="pay"')<html.indexOf('id="target"'));assert.ok(html.indexOf('id="miles"')<html.indexOf('id="loadDetails"'));assert.match(html,/id="pay" type="number" inputmode="decimal"/);
+
+// Live calculations work on first valid input and recover from temporarily invalid input.
+nodes.pay.value='2200';nodes.days.value='2';nodes.tripForm.oninput();
+assert.equal(nodes.result.hidden,false);
+assert.equal(nodes.liveEstimate.hidden,false);
+const liveNet=vm.runInContext('last.net',ctx);
+assert.equal(nodes.liveProfit.textContent,vm.runInContext('money(last.net)',ctx));
+assert.match(nodes.result.innerHTML,/Profit \/ mile/);
+assert.match(nodes.result.innerHTML,/Profit \/ day/);
+assert.ok(nodes.result.innerHTML.includes(vm.runInContext('money(last.net / last.days)',ctx)));
+nodes.pay.value='100';nodes.tripForm.oninput();
+assert.ok(vm.runInContext('last.net',ctx)<liveNet);
+nodes.tripForm.checkValidity=()=>false;nodes.tripForm.oninput();
+assert.equal(nodes.result.hidden,true);
+assert.equal(nodes.liveEstimate.hidden,true);
+assert.equal(vm.runInContext('last',ctx),null);
+nodes.tripForm.checkValidity=()=>true;nodes.pay.value='2200';nodes.tripForm.oninput();
+assert.equal(nodes.result.hidden,false);
+nodes.saveTrip.onclick();const count=JSON.parse(data.get('sagi-trips')).length;
+vm.runInContext('calculate()',ctx);nodes.saveTrip.onclick();
+assert.equal(JSON.parse(data.get('sagi-trips')).length,count);
+assert.ok(html.indexOf('Scan rate confirmation')<html.indexOf('Or enter manually'));
+assert.ok(html.indexOf('Or enter manually')<html.indexOf('id="tripForm"'));
+assert.ok(html.indexOf('id="loadDetails"')<html.indexOf('id="target"'));
+assert.match(html,/id="cloudDeletion" hidden/);
+assert.ok(html.indexOf('id="accountPrivacy"')<html.indexOf('id="cloudDeletion"'));
+assert.doesNotMatch(html,/<footer>[^<]*<button/);
+
+assert.doesNotMatch(html,/registeredDriverCount|public-stats\.js/); // Driver counts belong to the admin interface.
+assert.ok(html.includes('id="routeTitle">Route'));
+assert.ok(html.includes('id="loadTitle">Load'));
+assert.equal(nodes.runningExpenses.textContent,vm.runInContext('money(last.cost)',ctx));
+assert.match(nodes.result.innerHTML,/Meets your target|Below your target/);

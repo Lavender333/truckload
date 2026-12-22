@@ -75,7 +75,10 @@ function render() {
   $('cloudChooseSignIn').setAttribute('aria-pressed',String(authMode==='signin'));
   $('cloudAuthIntro').textContent=isNative?'Enter your email to receive a sign-in code. We’ll create your account if you’re new.':authMode==='create'?'Create an account for optional cloud backup.':authMode==='reset'?'Get an email code to reset your password.':'Sign in to access your cloud backup.';
   $('cloudIdentity').textContent = user ? 'Signed in as ' + (user.email || 'Apple account') : '';
-  $('cloudRequestAccount').disabled = busy || !user;
+  $('cloudDeletion').hidden = !user || settingPassword;
+  if (!user || settingPassword) { $('cloudDeletion').open = false; $('cloudRequestConfirm').checked = false; $('cloudDeletionStatus').textContent = ''; }
+  $('cloudRequestConfirm').disabled = busy || !configured || !user || settingPassword;
+  $('cloudRequestAccount').disabled = busy || !configured || !user || settingPassword;
 }
 async function run(action) {
   if (busy || !client) return;
@@ -262,7 +265,7 @@ async function requestRemoval(scope) {
  await refreshRequests();
 }
 $('cloudRequestBackup').onclick=()=>run(()=>requestRemoval('backup'));
-$('cloudRequestAccount').onclick=()=>run(()=>requestRemoval('account'));
+$('cloudRequestAccount').onclick=async()=>{if(busy)return;$('cloudDeletionStatus').textContent='';status.textContent='';await run(()=>requestRemoval('account'));$('cloudDeletionStatus').textContent=status.textContent;};
 $('cloudRequestRefresh').onclick=()=>run(async()=>{await currentUser();await refreshRequests();status.textContent='Request status refreshed.';});
 // Apple authorizes identity through its native sheet; Supabase validates token and nonce.
 $('nativeAppleSignIn').onclick = () => run(async () => {

@@ -3,7 +3,7 @@ const html=fs.readFileSync('dist/index.html','utf8'),app=fs.readFileSync('dist/a
 test('decision and OCR notices are present near the information being reviewed',()=>{
  assert.match(app,/class="estimate-disclaimer">Estimates only\. Verify all information before accepting a load or making business decisions\./);
  assert.ok(app.indexOf('class="estimate-disclaimer"')<app.indexOf('id="saveTrip"'));
- assert.match(html,/class="hint scan-disclaimer">Scanned information may contain errors\./);
+ assert.match(html,/class="hint scan-disclaimer">Check scanned details against your original\./);
  assert.ok(html.indexOf('class="hint scan-disclaimer"')<html.indexOf('id="extractionNote"'));
  assert.equal((html.match(/href="terms\.html">Terms of Use/g)||[]).length,2);
 });
