@@ -428,3 +428,10 @@ html[data-theme="dark"] #nativeWelcome .native-apple-button:hover{background:#e9
 .legal-page{max-width:800px;margin:0 auto;padding:28px 20px 60px}
 .legal-page h2{margin-top:24px;font-size:1.2rem}
 .legal-page a{overflow-wrap:anywhere;text-decoration:underline}
+
+.upload-limit{font-size:.875rem;font-weight:650;margin:8px 0 5px}
+#uploadPanel .upload-instructions{line-height:1.5;margin:4px 0 8px}
+#profileDetails{margin:8px 0 12px}
+#profileDetails[open]{padding-bottom:8px}
+#profileDetails .profile-name-grid{margin-top:12px}
+#skipProfileDetails{margin-left:0;font-size:.875rem}

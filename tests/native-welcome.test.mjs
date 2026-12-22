@@ -6,7 +6,7 @@ const source=fs.readFileSync(new URL('../src/cloud-account.js',import.meta.url),
 const html=fs.readFileSync(new URL('../dist/index.html',import.meta.url),'utf8');
 const user={id:'account-1',email:'driver@example.com',is_anonymous:false};
 const flush=()=>new Promise(resolve=>setImmediate(resolve));
-async function start({ios=true,apple=false,appleResult={status:'cancelled'}}={}){
+async function start({ios=true,apple=false,appleResult={status:'cancelled'},initialProfile=null}={}){
  const nodes=new Map([...html.matchAll(/id="([^"]+)"/g)].map(([,id])=>[id,{
    value:'',textContent:'',hidden:false,disabled:false,checked:false,children:[],
    querySelectorAll:()=>[],setAttribute(){},replaceChildren(){this.children=[];},appendChild(n){this.children.push(n);},focus(){this.focused=true;}
@@ -21,7 +21,11 @@ async function start({ios=true,apple=false,appleResult={status:'cancelled'}}={})
    signInWithIdToken:async args=>{calls.push(['apple',args]);return {data:{user}};},
    signOut:async()=>({error:null})
  };
- const from=()=>({select(){return this;},eq(){return this;},maybeSingle:async()=>({data:null}),order(){return this;},limit:async()=>({data:[]})});
+ let profile=initialProfile;
+ const from=table=>({select(){return this;},eq(){return this;},maybeSingle:async()=>({data:table==='driver_profiles'?profile:null}),order(){return this;},limit:async()=>({data:[]}),
+   insert(changes){if(table==='driver_profiles'){profile={status:'active',...changes};calls.push(['profile',changes]);}return this;},
+   update(changes){if(table==='driver_profiles'){profile={...profile,...changes};calls.push(['profile',changes]);}return this;},
+   single:async()=>({data:profile})});
  const native={isIOS:ios,capabilities:async()=>({appleSignIn:apple,subscriptions:false}),haptic(){},signIn:async()=>appleResult,storage:{}};
  const document={getElementById:$,addEventListener(){},createElement:()=>({textContent:''})};
  const window={TruckloadNative:native,TRUCKLOAD_CLOUD:{enabled:true,url:'https://example.test',publishableKey:'public'}};
@@ -85,4 +89,22 @@ test('web retains existing creation and password sign-in forms',async()=>{
  assert.equal(calls[0][1].options.shouldCreateUser,true);
  $('cloudCode').value='123456';await submit('cloudVerifyCode');
  assert.equal($('cloudSetPassword').hidden,false);
+});
+
+test('new native users can supply or skip basic contact info; returning customers are not prompted again',async()=>{
+ const signIn=async setup=>{
+  const {$,submit}=setup;$('nativeContinueEmail').onclick();$('cloudEmail').value=user.email;await submit('cloudSendCode');$('cloudCode').value='123456';await submit('cloudVerifyCode');
+ };
+ const fresh=await start();await signIn(fresh);
+ assert.equal(fresh.$('profileDetails').open,true);assert.equal(fresh.$('skipProfileDetails').hidden,false);
+ fresh.$('profileFirstName').value='Sample';fresh.$('profileLastName').value='Driver';fresh.$('profilePhone').value='';
+ await fresh.submit('profileNameForm');
+ const saved=fresh.calls.find(c=>c[0]==='profile')[1];
+ assert.equal(saved.first_name,'Sample');assert.equal(saved.last_name,'Driver');assert.equal(saved.phone,'');assert.equal(saved.contact_details_completed,true);
+ assert.equal(fresh.$('profileDetails').open,false);
+ const skipped=await start();await signIn(skipped);skipped.$('skipProfileDetails').onclick();await flush();
+ assert.equal(skipped.calls.find(c=>c[0]==='profile')[1].contact_details_completed,true);
+ assert.equal(skipped.$('skipProfileDetails').hidden,true);
+ const returning=await start({initialProfile:{display_name:'Sample Driver',first_name:'Sample',last_name:'Driver',phone:'',contact_details_completed:true,status:'active'}});await signIn(returning);
+ assert.equal(returning.$('profileDetails').open,false);assert.equal(returning.$('profileFirstName').value,'Sample');assert.equal(returning.$('profileSummary').textContent,'Contact information');
 });

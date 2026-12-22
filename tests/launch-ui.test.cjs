@@ -18,7 +18,7 @@ test('support form submits to private inbox and preserves provider forwarding',(
  assert.match(html,/id="supportForm"/);
  assert.match(script,/functions\/v1\/app-inbox/);
  assert.match(fs.readFileSync('supabase/functions/app-inbox/index.ts','utf8'),/https:\/\/api\.web3forms\.com\/submit/);
- assert.match(privacy,/mailto:antoinettewilliams@thetruelavender\.online/);
+ assert.match(privacy,/Account → Help &amp; feedback/);
  assert.match(html,/Send message/);
 });
 test('backup scope and privacy disclosures are explicit',()=>{

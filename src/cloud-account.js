@@ -16,6 +16,12 @@ const appleEnabled = configured && capabilities.appleSignIn === true;
 const subscriptionEnabled = appleEnabled && capabilities.subscriptions === true;
 let storeReady = false;
 let accountProfile=null,profileLoaded=false;
+const profileFields='display_name,status,archived_at,first_name,last_name,phone,contact_details_completed';
+function fillProfile(data){
+ $('profileFirstName').value=data?.first_name||'';$('profileLastName').value=data?.last_name||'';$('profilePhone').value=data?.phone||'';
+ const legacy=data?.display_name&&!data?.first_name&&!data?.last_name;
+ $('legacyProfileName').hidden=!legacy;$('legacyProfileName').textContent=legacy?'Existing name: '+data.display_name:'';
+}
 const client = configured ? createClient(config.url, config.publishableKey, {
   auth: { persistSession: appleEnabled, ...(appleEnabled ? {storage: native.storage, storageKey: 'truckload-native-auth-v1'} : {}), detectSessionInUrl: false, autoRefreshToken: true }
 }) : null;
@@ -27,6 +33,11 @@ function render() {
   $('webAuthChoices').hidden = isNative;
   $('cloudAuthIntro').hidden = isNative && !emailExpanded;
   $('driverProfile').hidden = !user || settingPassword || !profileLoaded;
+  const profileComplete=accountProfile?.contact_details_completed===true;
+  $('profileSummary').textContent=profileComplete?'Contact information':'Finish your profile';
+  $('profileIntro').textContent=profileComplete?'Update your contact details.':'Add your basic contact information, or skip for now.';
+  $('saveProfileDetails').textContent=profileComplete?'Save changes':'Save & continue';
+  $('skipProfileDetails').hidden=profileComplete;
   $('profileArchive').hidden = accountProfile?.status==='archived';
   $('profileReactivate').hidden = accountProfile?.status!=='archived';
   $('profileStatus').textContent = accountProfile?.status==='archived'?'Account status: Archived — your information is retained.':'Account status: Active';
@@ -61,23 +72,30 @@ async function currentUser() {
 }
 async function refreshProfile(){
   const account=await currentUser();
-  const {data,error}=await client.from('driver_profiles').select('display_name,status,archived_at').eq('user_id',account.id).maybeSingle();
+  const {data,error}=await client.from('driver_profiles').select(profileFields).eq('user_id',account.id).maybeSingle();
   if(error)throw Error('Profile status could not be loaded.');
-  accountProfile=data;profileLoaded=true;$('profileName').value=data?.display_name||'';
+  accountProfile=data;profileLoaded=true;fillProfile(data);$('profileDetails').open=data?.contact_details_completed!==true;
 }
 async function saveProfile(changes){
   const account=await currentUser();
   if(!profileLoaded)throw Error('Refresh your account before saving.');
   const query=accountProfile?client.from('driver_profiles').update(changes).eq('user_id',account.id)
     :client.from('driver_profiles').insert({user_id:account.id,...changes});
-  const {data,error}=await query.select('display_name,status,archived_at').single();
+  const {data,error}=await query.select(profileFields).single();
   if(error||!data)throw Error('Profile changes were not saved. Please try again.');
-  accountProfile=data;$('profileName').value=data.display_name||'';
+  accountProfile=data;fillProfile(data);
   window.refreshTruckloadRegistrationCount?.();
 }
-$('profileNameForm').onsubmit=event=>{event.preventDefault();run(async()=>{await saveProfile({display_name:$('profileName').value.trim()});status.textContent='Name saved.';});};
+$('profileNameForm').onsubmit=event=>{event.preventDefault();run(async()=>{
+ const first=$('profileFirstName').value.trim(),last=$('profileLastName').value.trim(),phone=$('profilePhone').value.trim();
+ if(!first||!last||first.length>60||last.length>60)throw Error('Enter your first and last name, or skip for now.');
+ if(phone&&(!/^[+0-9(). -]+$/.test(phone)||phone.length>32||phone.replace(/[^0-9]/g,'').length<7||phone.replace(/[^0-9]/g,'').length>15))throw Error('Enter a valid phone number or leave it blank.');
+ await saveProfile({first_name:first,last_name:last,display_name:(first+' '+last).slice(0,120),phone,contact_details_completed:true});
+ $('profileDetails').open=false;status.textContent='Contact information saved.';
+});};
+$('skipProfileDetails').onclick=()=>run(async()=>{await saveProfile({contact_details_completed:true});$('profileDetails').open=false;status.textContent='Profile skipped. You can add your contact information later.';});
 $('profileArchive').onclick=()=>run(async()=>{
-  if(!confirm('Archive your Truckload account? Your name, email and saved account information will be retained. This is not permanent deletion and does not cancel an Apple subscription.'))return;
+  if(!confirm('Archive your Truckload account? Your contact details and saved account information will be retained. This is not permanent deletion and does not cancel an Apple subscription.'))return;
   await saveProfile({status:'archived'});status.textContent='Account archived. Your information is retained. You can reactivate or request permanent deletion.';
 });
 $('profileReactivate').onclick=()=>run(async()=>{await saveProfile({status:'active'});status.textContent='Account reactivated.';});
@@ -169,7 +187,7 @@ $('cloudSignOut').onclick = () => run(async () => {
   const { error } = await client.auth.signOut({ scope: 'local' });
   if (error) throw error;
   storeReady=false; $('nativePlans').replaceChildren(); $('nativeSubscriptionStatus').textContent='';
-  accountProfile=null;profileLoaded=false;$('profileName').value='';
+  accountProfile=null;profileLoaded=false;fillProfile(null);$('profileDetails').open=false;
   user = null; revision = null; settingPassword = false; pendingEmail='';authMode=isNative?'email':'signin';emailExpanded=false;$('cloudEmail').value='';$('cloudCode').value=''; $('cloudSupportUpdates').replaceChildren(); $('cloudRequests').replaceChildren(); $('cloudConsent').checked = false;
   status.textContent = 'Signed out. Local trips and documents remain on this device. Use your own device.';
 });

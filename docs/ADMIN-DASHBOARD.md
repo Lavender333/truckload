@@ -2,7 +2,7 @@
 
 Admin URL: https://lavender333.github.io/truckload/dist/admin.html
 
-Only the verified Supabase Auth account with email `truckload464@gmail.com` is authorized by the server. The page itself is public static HTML; its data and review operations require a validated bearer token and the owner email returned by Auth. Client-side profile metadata never grants access. Sign in using the existing driver account and an email code. Sessions are memory-only; reload requires sign-in again. No service key is in the browser bundle.
+Only the verified Supabase Auth account with email `the currently configured administrator email` is authorized by the server. The page itself is public static HTML; its data and review operations require a validated bearer token and the owner email returned by Auth. Client-side profile metadata never grants access. Sign in using the existing driver account and an email code. Sessions are memory-only; reload requires sign-in again. No service key is in the browser bundle.
 
 ## Operations
 
@@ -59,7 +59,7 @@ Visit measurement begins when this metrics update is published, with no historic
 ## Account profiles and public registration counter
 Use the existing restricted administrator login at https://lavender333.github.io/truckload/dist/admin.html with the authorized administrator email. The server checks the verified identity for every dashboard call. No new password or administrative account was generated.
 
-The Customer accounts list shows the optional name, verified account email, active/archived status, archive date, registration, last sign-in and backup date. Search by name or email. Total registrations include active and archived profiles; the front-page counter includes only verified non-anonymous, non-archived customer accounts and excludes the administrator. It is an account count, not a measure of concurrent app usage or proof of occupation. The public-stats endpoint returns only an aggregate number; when unavailable, the UI hides the count rather than manufacturing a value.
+The Customer accounts list shows the optional first and last name, verified account email, optional customer-provided (unverified) phone number, active/archived status, archive date, registration, last sign-in and backup date. The profile step may be skipped and edited later. Existing display names are retained; they are not automatically split. Search by name or email. Total registrations include active and archived profiles; the front-page counter includes only verified non-anonymous, non-archived customer accounts and excludes the administrator. It is an account count, not a measure of concurrent app usage or proof of occupation. The public-stats endpoint returns only an aggregate number; when unavailable, the UI hides the count rather than manufacturing a value.
 
 Archive account is a reversible, explicit customer choice, not permanent deletion. Archiving keeps the Auth identity, profile and previously saved cloud records; it does not upload device-local information, lock the user out, cancel Apple billing, or replace the separate permanent deletion request. Reactivation clears the archive status. The profile's foreign key cascades when Auth is genuinely deleted; the end-to-end deletion process remains a release gate. No existing account was automatically archived.
 
