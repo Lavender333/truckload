@@ -15,6 +15,7 @@ if (isNative) authMode = 'email';
 const appleEnabled = configured && capabilities.appleSignIn === true;
 const subscriptionEnabled = appleEnabled && capabilities.subscriptions === true;
 let storeReady = false;
+let accountProfile=null,profileLoaded=false;
 const client = configured ? createClient(config.url, config.publishableKey, {
   auth: { persistSession: appleEnabled, ...(appleEnabled ? {storage: native.storage, storageKey: 'truckload-native-auth-v1'} : {}), detectSessionInUrl: false, autoRefreshToken: true }
 }) : null;
@@ -25,6 +26,10 @@ function render() {
   $('nativeEmailBack').hidden = !isNative || !emailExpanded;
   $('webAuthChoices').hidden = isNative;
   $('cloudAuthIntro').hidden = isNative && !emailExpanded;
+  $('driverProfile').hidden = !user || settingPassword || !profileLoaded;
+  $('profileArchive').hidden = accountProfile?.status==='archived';
+  $('profileReactivate').hidden = accountProfile?.status!=='archived';
+  $('profileStatus').textContent = accountProfile?.status==='archived'?'Account status: Archived — your information is retained.':'Account status: Active';
   $('nativeSubscription').hidden = !subscriptionEnabled || !user || settingPassword;
   $('nativeRestore').disabled = busy || !subscriptionEnabled || !user;
   $('nativeManage').disabled = busy || !subscriptionEnabled || !user;
@@ -54,6 +59,28 @@ async function currentUser() {
   if (!user || data.user.id !== user.id) throw Error('Account changed. Sign in again before continuing.');
   return data.user;
 }
+async function refreshProfile(){
+  const account=await currentUser();
+  const {data,error}=await client.from('driver_profiles').select('display_name,status,archived_at').eq('user_id',account.id).maybeSingle();
+  if(error)throw Error('Profile status could not be loaded.');
+  accountProfile=data;profileLoaded=true;$('profileName').value=data?.display_name||'';
+}
+async function saveProfile(changes){
+  const account=await currentUser();
+  if(!profileLoaded)throw Error('Refresh your account before saving.');
+  const query=accountProfile?client.from('driver_profiles').update(changes).eq('user_id',account.id)
+    :client.from('driver_profiles').insert({user_id:account.id,...changes});
+  const {data,error}=await query.select('display_name,status,archived_at').single();
+  if(error||!data)throw Error('Profile changes were not saved. Please try again.');
+  accountProfile=data;$('profileName').value=data.display_name||'';
+  window.refreshTruckloadRegistrationCount?.();
+}
+$('profileNameForm').onsubmit=event=>{event.preventDefault();run(async()=>{await saveProfile({display_name:$('profileName').value.trim()});status.textContent='Name saved.';});};
+$('profileArchive').onclick=()=>run(async()=>{
+  if(!confirm('Archive your Truckload account? Your name, email and saved account information will be retained. This is not permanent deletion and does not cancel an Apple subscription.'))return;
+  await saveProfile({status:'archived'});status.textContent='Account archived. Your information is retained. You can reactivate or request permanent deletion.';
+});
+$('profileReactivate').onclick=()=>run(async()=>{await saveProfile({status:'active'});status.textContent='Account reactivated.';});
 async function refreshBackup() {
   const { data, error } = await client.from('driver_backups').select('revision,saved_at').eq('user_id', user.id).maybeSingle();
   if (error) { revision = null; throw Error('Could not check the cloud backup. Please refresh its status before saving.'); }
@@ -118,9 +145,10 @@ async function reportFailure(kind) {
 async function signedIn(message='Signed in. Nothing has been uploaded.') {
  pendingEmail='';$('cloudConsent').checked=false;status.textContent=message;
  // A secondary backup/support outage must not make account creation look unsuccessful.
- const results=await Promise.allSettled([refreshBackup(),refreshRequests(),...(subscriptionEnabled?[refreshStore()]:[])]);
+ const results=await Promise.allSettled([refreshProfile(),refreshBackup(),refreshRequests(),...(subscriptionEnabled?[refreshStore()]:[])]);
  const failures=results.filter(r=>r.status==='rejected').map(r=>r.reason.message);
  if(failures.length)status.textContent=message+' '+failures.join(' ');
+ window.refreshTruckloadRegistrationCount?.();
 }
 
 $('cloudPasswordLogin').onsubmit=event=>{event.preventDefault();run(async()=>{
@@ -141,6 +169,7 @@ $('cloudSignOut').onclick = () => run(async () => {
   const { error } = await client.auth.signOut({ scope: 'local' });
   if (error) throw error;
   storeReady=false; $('nativePlans').replaceChildren(); $('nativeSubscriptionStatus').textContent='';
+  accountProfile=null;profileLoaded=false;$('profileName').value='';
   user = null; revision = null; settingPassword = false; pendingEmail='';authMode=isNative?'email':'signin';emailExpanded=false;$('cloudEmail').value='';$('cloudCode').value=''; $('cloudSupportUpdates').replaceChildren(); $('cloudRequests').replaceChildren(); $('cloudConsent').checked = false;
   status.textContent = 'Signed out. Local trips and documents remain on this device. Use your own device.';
 });

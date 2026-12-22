@@ -438,3 +438,7 @@ verify_jwt = false
 
 [functions.app-inbox]
 verify_jwt = false
+
+[functions.public-stats]
+# Public aggregate number only. No user credentials or rows are returned.
+verify_jwt = false

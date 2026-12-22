@@ -32,10 +32,14 @@ async function metrics(){
 }
 async function overview(){
  const data=await call({action:'overview',search:$('driverSearch').value.trim(),offset:driverOffset});driverTotal=data.driverTotal;
- $('adminCounts').textContent=data.driverCount+' verified driver accounts · '+data.backupCount+' accounts with backups · '+data.newDrivers+' new accounts in 30 days · '+data.pendingRequests+' pending removal requests · '+data.pendingSupport+' open support messages';
+ const accountCards=$('adminAccountMetrics');accountCards.replaceChildren();
+ for(const [label,value,detail] of [['Total registered',data.driverCount,'Verified customer accounts'],['Active registrations',data.activeDrivers??data.driverCount,'Included in public counter'],['Archived accounts',data.archivedDrivers??0,'Retained, not permanently deleted']]){
+  const card=node('div','');card.className='metric-card';card.append(node('h3',label),node('strong',Number(value).toLocaleString()),node('p',detail));accountCards.append(card);
+ }
+ $('adminCounts').textContent=data.backupCount+' accounts with backups · '+data.newDrivers+' new accounts in 30 days · '+data.pendingRequests+' pending removal requests · '+data.pendingSupport+' open support messages';
  $('adminHealth').textContent='Last checked '+date(data.checkedAt)+'. Last 24 hours: '+data.health.emailFailures24h+' reported email-code request failures; '+data.health.backupFailures24h+' reported backup failures. '+data.health.supportEmailFailures+' support email forwards failed (messages remain in the inbox).';
  const list=$('adminDrivers');list.replaceChildren(node('p',driverTotal+' matching accounts'));
- for(const r of data.drivers){const row=node('article','');row.className='request';row.append(node('h3',r.email),node('p','Created: '+date(r.created_at)),node('p','Last sign-in: '+date(r.last_sign_in_at)),node('p','Latest backup: '+date(r.saved_at)));list.append(row);}
+ for(const r of data.drivers){const row=node('article','');row.className='request';row.append(node('h3',r.display_name||r.email),...(r.display_name?[node('p',r.email)]:[]),node('p','Status: '+(r.status==='archived'?'Archived':'Active')+(r.archived_at?' · since '+date(r.archived_at):'')),node('p','Created: '+date(r.created_at)),node('p','Last sign-in: '+date(r.last_sign_in_at)),node('p','Latest backup: '+date(r.saved_at)));list.append(row);}
 }
 async function requests(){const data=await call({action:'list',offset});total=data.total;const list=$('adminRequests');list.replaceChildren();if(!data.requests.length)list.textContent='No requests on this page.';for(const r of data.requests)list.append(reviewRow(r,'removal'));}
 async function support(){const data=await call({action:'support',offset:supportOffset});supportTotal=data.total;const list=$('adminSupport');list.replaceChildren();if(!data.rows.length)list.textContent='No support messages on this page.';for(const r of data.rows)list.append(reviewRow(r,'support'));}
@@ -57,6 +61,6 @@ for(const direction of ['Previous','Next']){const delta=direction==='Next'?50:-5
  $('support'+direction).onclick=()=>run(async()=>{supportOffset=Math.max(0,supportOffset+delta);await support();});
  $('activity'+direction).onclick=()=>run(async()=>{activityOffset=Math.max(0,activityOffset+delta);await activity();});
 }
-function clearPrivate(){for(const id of ['adminMetrics','metricRows','metricUpdated','adminRequests','adminCounts','adminDrivers','adminHealth','adminSupport','adminActivity','adminOutages'])$(id).replaceChildren();$('adminPanel').hidden=true;$('adminAuth').hidden=false;offset=driverOffset=supportOffset=activityOffset=0;$('driverSearch').value='';}
+function clearPrivate(){for(const id of ['adminMetrics','adminAccountMetrics','metricRows','metricUpdated','adminRequests','adminCounts','adminDrivers','adminHealth','adminSupport','adminActivity','adminOutages'])$(id).replaceChildren();$('adminPanel').hidden=true;$('adminAuth').hidden=false;offset=driverOffset=supportOffset=activityOffset=0;$('driverSearch').value='';}
 $('adminSignOut').onclick=()=>run(async()=>{const {error}=await client.auth.signOut({scope:'local'});if(error)throw error;clearPrivate();$('adminStatus').textContent='Signed out.';});
 controls();

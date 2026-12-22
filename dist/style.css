@@ -416,3 +416,8 @@ html[data-theme="dark"] #nativeWelcome .native-apple-button:hover{background:#e9
 #plan h1{margin-bottom:6px}
 #plan .calculate-intro{font-size:1rem;color:var(--muted);margin:0 0 18px;line-height:1.5}
 #tripColumns.awaiting-estimate{grid-template-columns:minmax(0,740px)}
+
+.registration-count{color:var(--muted);font-size:.875rem;font-weight:600;margin:-8px 0 16px;font-variant-numeric:tabular-nums}
+#driverProfile{border-top:1px solid var(--line);border-bottom:1px solid var(--line);padding:18px 0;margin:12px 0}
+#driverProfile #profileStatus{font-weight:650}
+#driverProfile .hint{margin:12px 0 0}
