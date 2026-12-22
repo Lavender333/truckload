@@ -1,4 +1,5 @@
 import { createClient } from '@supabase/supabase-js';
+(async () => {
 const $ = id => document.getElementById(id);
 const core = window.TruckloadBackup;
 const config = window.TRUCKLOAD_CLOUD;
@@ -6,22 +7,39 @@ const status = $('cloudStatus');
 const panel = $('cloudAccount');
 let user = null, revision = null, busy = false, settingPassword = false, authMode = 'create', pendingEmail = '';
 const configured = !!(config?.enabled && config.url && config.publishableKey);
+const native = window.TruckloadNative;
+const isNative = native?.isIOS === true;
+const capabilities = isNative ? await native.capabilities() : {};
+let emailExpanded = false;
+if (isNative) authMode = 'email';
+const appleEnabled = configured && capabilities.appleSignIn === true;
+const subscriptionEnabled = appleEnabled && capabilities.subscriptions === true;
+let storeReady = false;
 const client = configured ? createClient(config.url, config.publishableKey, {
-  auth: { persistSession: false, detectSessionInUrl: false, autoRefreshToken: true }
+  auth: { persistSession: appleEnabled, ...(appleEnabled ? {storage: native.storage, storageKey: 'truckload-native-auth-v1'} : {}), detectSessionInUrl: false, autoRefreshToken: true }
 }) : null;
 function render() {
   panel.querySelectorAll('button,input,select').forEach(el => { el.disabled = busy || !configured; });
+  $('nativeWelcome').hidden = !isNative || emailExpanded;
+  $('nativeAppleAuth').hidden = !appleEnabled;
+  $('nativeEmailBack').hidden = !isNative || !emailExpanded;
+  $('webAuthChoices').hidden = isNative;
+  $('cloudAuthIntro').hidden = isNative && !emailExpanded;
+  $('nativeSubscription').hidden = !subscriptionEnabled || !user || settingPassword;
+  $('nativeRestore').disabled = busy || !subscriptionEnabled || !user;
+  $('nativeManage').disabled = busy || !subscriptionEnabled || !user;
+  $('nativePlans').querySelectorAll('button').forEach(el => {el.disabled = busy || !storeReady;});
   $('cloudSignedIn').hidden = !user || settingPassword;
   $('cloudSetPassword').hidden = !settingPassword;
   $('cloudAuthForms').hidden = !!user || settingPassword;
-  $('cloudPasswordLogin').hidden = authMode !== 'signin';
-  $('cloudCodeFlow').hidden = authMode === 'signin';
+  $('cloudPasswordLogin').hidden = isNative || authMode !== 'signin';
+  $('cloudCodeFlow').hidden = authMode === 'signin' || (isNative && !emailExpanded);
   $('cloudSendCode').hidden = !!pendingEmail;
   $('cloudVerifyCode').hidden = !pendingEmail;
   $('cloudChooseCreate').setAttribute('aria-pressed',String(authMode==='create'));
   $('cloudChooseSignIn').setAttribute('aria-pressed',String(authMode==='signin'));
-  $('cloudAuthIntro').textContent=authMode==='create'?'Create an account for optional cloud backup.':authMode==='reset'?'Get an email code to reset your password.':'Sign in to access your cloud backup.';
-  $('cloudIdentity').textContent = user ? 'Signed in as ' + user.email : '';
+  $('cloudAuthIntro').textContent=isNative?'Enter your email to receive a sign-in code. We’ll create your account if you’re new.':authMode==='create'?'Create an account for optional cloud backup.':authMode==='reset'?'Get an email code to reset your password.':'Sign in to access your cloud backup.';
+  $('cloudIdentity').textContent = user ? 'Signed in as ' + (user.email || 'Apple account') : '';
   $('cloudRequestAccount').disabled = busy || !user;
 }
 async function run(action) {
@@ -56,16 +74,24 @@ function download(payload) {
   document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(url), 10000);
 }
 function chooseAuth(mode){
- if(busy)return;authMode=mode;pendingEmail='';$('cloudCode').value='';$('cloudLoginPassword').value='';$('cloudAuthMode').value=mode;
+ if(busy||isNative)return;authMode=mode;pendingEmail='';$('cloudCode').value='';$('cloudLoginPassword').value='';$('cloudAuthMode').value=mode;
  status.textContent='';render();
 }
+$('nativeContinueEmail').onclick=()=>{
+ if(busy||!isNative)return;
+ emailExpanded=true;authMode='email';$('cloudAuthMode').value='email';status.textContent='';render();$('cloudEmail').focus();
+};
+$('nativeEmailBack').onclick=()=>{
+ if(busy||!isNative)return;
+ emailExpanded=false;pendingEmail='';$('cloudCode').value='';$('cloudCodeDestination').textContent='';status.textContent='';render();$('nativeContinueEmail').focus();
+};
 $('cloudChooseCreate').onclick=()=>chooseAuth('create');
 $('cloudChooseSignIn').onclick=()=>chooseAuth('signin');
 $('cloudForgotPassword').onclick=()=>{chooseAuth('reset');$('cloudEmail').value=$('cloudLoginEmail').value.trim();};
 $('cloudChangeEmail').onclick=()=>{pendingEmail='';$('cloudCode').value='';status.textContent='Enter the email address you want to use.';render();};
 async function sendCode(){
  const email=pendingEmail||$('cloudEmail').value.trim().toLowerCase();
- const {error}=await client.auth.signInWithOtp({email,options:{shouldCreateUser:authMode==='create'}});
+ const {error}=await client.auth.signInWithOtp({email,options:{shouldCreateUser:authMode==='create'||authMode==='email'}});
  if(error){reportFailure('email_request_failed');throw Error(error.status===429?'Please wait a minute before requesting another code.':(!error.status||error.name==='AuthRetryableFetchError')?'The account service could not be reached. Check your connection or try again later. Your local trips are still available.':error.status>=500?'The email service is temporarily unavailable. Please try again later.':'We could not send a verification code. Check your email address and try again.');}
  pendingEmail=email;$('cloudCodeDestination').textContent='Enter the code sent to '+email+'.';
  status.textContent='Check your inbox and spam folder. Codes expire after 10 minutes.';
@@ -77,8 +103,12 @@ $('cloudVerifyCode').onsubmit = event => {
   run(async () => {
     if(!email)throw Error('Request an email code first.');
     const { data, error } = await client.auth.verifyOtp({ email, token, type: 'email' });
-    if (error || !data.user) throw Error('That code could not be verified. Check the code or request a new one.');
-    user = data.user; settingPassword = true; $('cloudCode').value = ''; $('cloudConsent').checked = false;
+    if (error || !data.user || data.user.is_anonymous) throw Error('That code could not be verified. Check the code or request a new one.');
+    user = data.user; $('cloudCode').value = ''; $('cloudConsent').checked = false;
+    if(isNative && authMode==='email'){
+      settingPassword=false;emailExpanded=false;$('cloudEmail').value='';native.haptic('success');await signedIn('You’re signed in.');return;
+    }
+    settingPassword = true;
     status.textContent = 'Email verified. Choose your password to continue.';
   });
 };
@@ -88,7 +118,7 @@ async function reportFailure(kind) {
 async function signedIn(message='Signed in. Nothing has been uploaded.') {
  pendingEmail='';$('cloudConsent').checked=false;status.textContent=message;
  // A secondary backup/support outage must not make account creation look unsuccessful.
- const results=await Promise.allSettled([refreshBackup(),refreshRequests()]);
+ const results=await Promise.allSettled([refreshBackup(),refreshRequests(),...(subscriptionEnabled?[refreshStore()]:[])]);
  const failures=results.filter(r=>r.status==='rejected').map(r=>r.reason.message);
  if(failures.length)status.textContent=message+' '+failures.join(' ');
 }
@@ -110,7 +140,8 @@ $('cloudCancelPassword').onclick=()=>run(async()=>{const {error}=await client.au
 $('cloudSignOut').onclick = () => run(async () => {
   const { error } = await client.auth.signOut({ scope: 'local' });
   if (error) throw error;
-  user = null; revision = null; settingPassword = false; pendingEmail='';authMode='signin'; $('cloudSupportUpdates').replaceChildren(); $('cloudRequests').replaceChildren(); $('cloudConsent').checked = false;
+  storeReady=false; $('nativePlans').replaceChildren(); $('nativeSubscriptionStatus').textContent='';
+  user = null; revision = null; settingPassword = false; pendingEmail='';authMode=isNative?'email':'signin';emailExpanded=false;$('cloudEmail').value='';$('cloudCode').value=''; $('cloudSupportUpdates').replaceChildren(); $('cloudRequests').replaceChildren(); $('cloudConsent').checked = false;
   status.textContent = 'Signed out. Local trips and documents remain on this device. Use your own device.';
 });
 $('cloudRefresh').onclick = () => run(async () => { await currentUser(); await refreshBackup(); status.textContent = 'Cloud backup status refreshed.'; });
@@ -163,5 +194,89 @@ async function requestRemoval(scope) {
 $('cloudRequestBackup').onclick=()=>run(()=>requestRemoval('backup'));
 $('cloudRequestAccount').onclick=()=>run(()=>requestRemoval('account'));
 $('cloudRequestRefresh').onclick=()=>run(async()=>{await currentUser();await refreshRequests();status.textContent='Request status refreshed.';});
+// Apple authorizes identity through its native sheet; Supabase validates token and nonce.
+$('nativeAppleSignIn').onclick = () => run(async () => {
+  if (!appleEnabled) return;
+  const result = await native.signIn();
+  if (result.status === 'cancelled') return;
+  if (result.status !== 'authorized' || !result.token || !result.nonce) throw Error('Apple sign-in was not confirmed.');
+  const {data,error} = await client.auth.signInWithIdToken({provider:'apple',token:result.token,nonce:result.nonce});
+  if(error || !data.user || data.user.is_anonymous) throw Error('Apple sign-in could not be verified. Try again.');
+  user=data.user; settingPassword=false;
+  native.haptic('success'); await signedIn();
+});
+const storeStatus = $('nativeSubscriptionStatus');
+const allowedPlans = new Map([
+  ['online.truelavender.truckload.monthly', 'month'],
+  ['online.truelavender.truckload.annual', 'year']
+]);
+async function storeRequest(action, fields = {}) {
+  const account = await currentUser();
+  const {data,error} = await client.functions.invoke('verify-apple-subscription',{body:{action,...fields}});
+  if(error || !data || data.accountId !== account.id || data.ready !== true) throw Error('Subscription service is unavailable. Try again later.');
+  return {account,data};
+}
+async function acceptTransaction(transaction, accountId) {
+  if (!transaction?.signedTransaction || !transaction?.transactionId) throw Error('Apple transaction could not be confirmed.');
+  const {account,data} = await storeRequest('verify',{signedTransaction:transaction.signedTransaction});
+  if(account.id !== accountId || data.accepted !== true || data.transactionId !== transaction.transactionId) throw Error('Purchase is awaiting verification. Use Restore purchases to retry.');
+  await native.finish(transaction.transactionId,account.id);
+}
+async function reconcileStore(sync = false) {
+  const account = await currentUser();
+  const result = await native.restore(account.id,sync);
+  for(const transaction of result.transactions || []) await acceptTransaction(transaction,account.id);
+  return result.otherAccount === true;
+}
+async function refreshStore() {
+  storeReady=false; $('nativePlans').replaceChildren();
+  storeStatus.textContent='Checking subscription…';
+  try {
+    await storeRequest('status');
+    const otherAccount = await reconcileStore();
+    const {data} = await storeRequest('status');
+    storeReady=true;
+    if(data.active === true) {storeStatus.textContent='Your subscription is active.'; return;}
+    storeStatus.textContent=otherAccount?'A subscription is linked to another Truckload account. Sign in with that account to restore it.':'Choose your subscription.';
+    if(otherAccount) return;
+    const result=await native.products();
+    for(const plan of result.products || []) {
+      if(allowedPlans.get(plan.id)!==plan.period || typeof plan.price!=='string') continue;
+      const button=document.createElement('button'); button.type='button'; button.className='primary';
+      const trial=plan.period==='month' && plan.trial===true;
+      button.textContent=trial?'Start 1-month free trial':plan.period==='month'?'Subscribe monthly':'Subscribe annually';
+      const description=document.createElement('p'); description.className='hint';
+      description.textContent=trial?'Then '+plan.price+'/month. Automatically renews unless cancelled.':plan.price+'/'+plan.period+'. Automatically renews unless cancelled.';
+      button.onclick=()=>run(async()=>{
+        if(!storeReady)return;
+        const {account}=await storeRequest('status');
+        const result=await native.purchase(plan.id,account.id);
+        if(result.status==='cancelled'){storeStatus.textContent='Purchase cancelled.';return;}
+        if(result.status==='pending'){storeStatus.textContent='Purchase pending Apple approval. Restore purchases to check again.';return;}
+        if(result.status!=='verified')throw Error('Purchase not confirmed.');
+        await acceptTransaction(result.transaction,account.id); await refreshStore();
+        native.haptic('success');
+      });
+      $('nativePlans').append(button,description);
+    }
+    if(!$('nativePlans').children.length)storeStatus.textContent='No App Store plans are available yet.';
+  }catch{
+    storeReady=false; $('nativePlans').replaceChildren();
+    storeStatus.textContent='Subscription service is unavailable. Your saved trips are still available.';
+  }finally{render();}
+}
+$('nativeRestore').onclick=()=>run(async()=>{if(!subscriptionEnabled||!user)return;await storeRequest('status');await reconcileStore(true);await refreshStore();});
+$('nativeManage').onclick=()=>run(async()=>{if(!subscriptionEnabled||!user)return;await native.manage();await refreshStore();});
 render();
+if (appleEnabled) await run(async()=>{
+  const {data,error}=await client.auth.getSession();
+  if(error || !data.session) return;
+  const verified=await client.auth.getUser();
+  if(!verified.error && verified.data.user && !verified.data.user.is_anonymous) {
+    user=verified.data.user; await signedIn('Signed in. Your saved trips are available.');
+  }
+});
+document.addEventListener('visibilitychange',()=>{if(!document.hidden && subscriptionEnabled && user && !busy)void run(refreshStore);});
 if (!configured) status.textContent = 'Cloud sign-in is being configured. Your local calculator and data remain available.';
+
+})().catch(()=>{const status=document.getElementById("cloudStatus");if(status)status.textContent="Account service is unavailable. Your local trips are still available.";});
