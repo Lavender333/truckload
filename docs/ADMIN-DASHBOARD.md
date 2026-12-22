@@ -67,3 +67,10 @@ Production schema and endpoint added on 2026-12-21: driver_profiles, updated adm
 
 ### Draft: optional customer mailing address
 The reviewed address update adds optional mailing address components to the same post-verification profile, preserving existing names and account status. It expands the service-only overview response and displays addresses in collapsed, read-only customer details for verified administrators. Address values are customer-provided and unverified; users may clear them and save changes. The draft adds no public customer-data access. See [address review and release plan](CUSTOMER-ADDRESS-REVIEW.md) for tests, open privacy decisions and rollout gates. **Not deployed.**
+
+### Customer account management
+Administrators can expand **Manage customer account** for any verified customer, edit optional names, phone and mailing address, archive or reactivate the profile, and disable or restore sign-in. A confirmed reason (10–500 characters) is required; the admin activity log records the administrator, timestamp, customer ID, action, result and reason. Profile edits and audit entries are atomic. Sign-in changes use the Supabase Auth admin API and log intent and outcome separately; refresh the dashboard if a result could not be confirmed. The owner account is protected.
+- Archiving retains data and does not block sign-in; customers can still self-reactivate as before. Restore sign-in does not unarchive a profile, and profile reactivation does not remove a sign-in ban.
+- Disable applies a 100-year reversible Auth ban and restrictive RLS for cloud profiles and backups, including outstanding access tokens. Local/offline records and the public calculator are unaffected. Privacy/support request channels remain available.
+- Editing does not modify verified authentication email, passwords or subscriptions; it modifies optional contact information only. No action deletes accounts, records or backups, or cancels subscriptions.
+- Deploy the customer-management migration before the admin-dashboard Edge Function and website. Test with non-production customer accounts, not live customer accounts.

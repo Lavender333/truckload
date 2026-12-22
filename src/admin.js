@@ -37,20 +37,49 @@ async function metrics(){
  for(const day of data.daily.slice().reverse()){const tr=node('tr','');tr.append(node('th',day.date),node('td',String(day.visits)),node('td',String(day.registrations)));rows.append(tr);}
  $('metricUpdated').textContent='Updated '+date(data.checkedAt)+' · Last '+data.days+' calendar days (UTC)';
 }
+function customerRow(r){
+ const row=node('article','');row.className='request';
+ const disabled=r.disabled===true,archived=r.status==='archived';
+ row.append(node('h3',r.display_name||r.email),...(r.display_name?[node('p',r.email)]:[]),...(r.phone?[node('p','Phone (unverified): '+r.phone)]:[]),addressDetails(r),node('p','Profile: '+(archived?'Archived':'Active')+(r.archived_at?' · since '+date(r.archived_at):'')),node('p','Sign-in: '+(disabled?'Disabled':'Enabled')),node('p','Created: '+date(r.created_at)),node('p','Last sign-in: '+date(r.last_sign_in_at)),node('p','Latest backup: '+date(r.saved_at)));
+ if(!r.id)return row;
+ const manage=node('details','');manage.append(node('summary','Manage customer account'));
+ const reason=document.createElement('textarea');reason.maxLength=500;reason.placeholder='Required: explain why (10–500 characters)';
+ manage.append(node('p','Changes are recorded in the administrator audit log. Login email and subscription billing are not changed.'),field('Reason for change (administrator only)',reason));
+ const edit=node('details','');edit.append(node('summary','Edit contact information'));
+ const fields={};
+ for(const [key,label,max] of [['first_name','First name',60],['last_name','Last name',60],['phone','Phone (unverified)',32],['address_line1','Street address',150],['address_line2','Apartment / suite',150],['address_city','City',100],['address_region','State / province',100],['address_postal_code','ZIP / postal code',32],['address_country','Country',100]]){
+  const input=document.createElement('input');input.maxLength=max;input.value=r[key]||'';input.type=key==='phone'?'tel':'text';fields[key]=input;edit.append(field(label,input));
+ }
+ async function change(operation,label){
+  if(reason.value.trim().length<10)throw Error('Enter a reason of at least 10 characters for the account change.');
+  const message=operation==='disable'?'This blocks sign-in and cloud profile/backup access, without deleting records.':operation==='enable'?'This restores sign-in. An archived profile remains archived.':operation==='archive'?'This marks the profile archived. Sign-in and saved records are unchanged.':operation==='reactivate'?'This makes the profile active. A disabled sign-in remains disabled.':'This saves the contact details without changing login credentials.';
+  if(!confirm(label+' for '+r.email+'? '+message+' Apple subscriptions are not changed.'))return;
+  const body={action:'manage_customer',id:r.id,operation,reason:reason.value.trim()};
+  if(operation==='edit')body.fields=Object.fromEntries(Object.entries(fields).map(([key,input])=>[key,input.value.trim()]));
+  await call(body);await overview();await activity();$('adminStatus').textContent='Account change saved: '+label+'.';
+ }
+ const save=node('button','Save contact information');save.type='button';save.onclick=()=>run(()=>change('edit','Edit account'));edit.append(save);manage.append(edit);
+ const controls=node('div','');controls.className='admin-controls';
+ for(const [operation,label] of [[archived?'reactivate':'archive',archived?'Reactivate profile':'Archive account'],[disabled?'enable':'disable',disabled?'Restore sign-in':'Disable account']]){
+  const button=node('button',label);button.type='button';button.onclick=()=>run(()=>change(operation,label));controls.append(button);
+ }
+ manage.append(controls,node('p','Archive retains records; the customer may reactivate their profile. Disable separately blocks sign-in. Neither action deletes data or cancels subscriptions.'));row.append(manage);return row;
+}
 async function overview(){
  const data=await call({action:'overview',search:$('driverSearch').value.trim(),offset:driverOffset});driverTotal=data.driverTotal;
  const accountCards=$('adminAccountMetrics');accountCards.replaceChildren();
- for(const [label,value,detail] of [['Total registered',data.driverCount,'Verified customer accounts'],['Active registrations',data.activeDrivers??data.driverCount,'Included in public counter'],['Archived accounts',data.archivedDrivers??0,'Retained, not permanently deleted']]){
+ for(const [label,value,detail] of [['Total registered',data.driverCount,'Verified customer accounts'],['Active registrations',data.activeDrivers??data.driverCount,'Active profiles (regardless of sign-in restriction)'],['Archived accounts',data.archivedDrivers??0,'Retained, not permanently deleted'],['Disabled sign-ins',data.disabledDrivers??0,'May overlap with archived accounts']]){
   const card=node('div','');card.className='metric-card';card.append(node('h3',label),node('strong',Number(value).toLocaleString()),node('p',detail));accountCards.append(card);
  }
  $('adminCounts').textContent=data.backupCount+' accounts with backups · '+data.newDrivers+' new accounts in 30 days · '+data.pendingRequests+' pending removal requests · '+data.pendingSupport+' open support messages';
  $('adminHealth').textContent='Last checked '+date(data.checkedAt)+'. Last 24 hours: '+data.health.emailFailures24h+' reported email-code request failures; '+data.health.backupFailures24h+' reported backup failures. '+data.health.supportEmailFailures+' support email forwards failed (messages remain in the inbox).';
  const list=$('adminDrivers');list.replaceChildren(node('p',driverTotal+' matching accounts'));
- for(const r of data.drivers){const row=node('article','');row.className='request';row.append(node('h3',r.display_name||r.email),...(r.display_name?[node('p',r.email)]:[]),...(r.phone?[node('p','Phone (unverified): '+r.phone)]:[]),addressDetails(r),node('p','Status: '+(r.status==='archived'?'Archived':'Active')+(r.archived_at?' · since '+date(r.archived_at):'')),node('p','Created: '+date(r.created_at)),node('p','Last sign-in: '+date(r.last_sign_in_at)),node('p','Latest backup: '+date(r.saved_at)));list.append(row);}
+ for(const r of data.drivers)list.append(customerRow(r));
 }
 async function requests(){const data=await call({action:'list',offset});total=data.total;const list=$('adminRequests');list.replaceChildren();if(!data.requests.length)list.textContent='No requests on this page.';for(const r of data.requests)list.append(reviewRow(r,'removal'));}
 async function support(){const data=await call({action:'support',offset:supportOffset});supportTotal=data.total;const list=$('adminSupport');list.replaceChildren();if(!data.rows.length)list.textContent='No support messages on this page.';for(const r of data.rows)list.append(reviewRow(r,'support'));}
-async function activity(){const data=await call({action:'activity',offset:activityOffset});activityTotal=data.total;const list=$('adminActivity');list.replaceChildren();if(!data.rows.length)list.textContent='No administrator changes recorded yet.';for(const r of data.rows){const row=node('article','');row.className='request';row.append(node('h3',r.actor_email+' · '+date(r.created_at)),node('p',r.kind+' '+r.item_id+' · '+r.details.status),node('p','Assigned to: '+(r.details.assigned_owner||'Unassigned')),node('p','Customer update: '+r.details.customer_update),node('p','Internal note: '+r.details.internal_note));list.append(row);}}
+async function activity(){const data=await call({action:'activity',offset:activityOffset});activityTotal=data.total;const list=$('adminActivity');list.replaceChildren();if(!data.rows.length)list.textContent='No administrator changes recorded yet.';for(const r of data.rows){const row=node('article','');row.className='request';row.append(node('h3',r.actor_email+' · '+date(r.created_at)));if(r.kind==='customer_account'){row.append(node('p','Customer account '+r.item_id+' · '+r.details.action+' · '+r.details.status),node('p','Reason: '+r.details.reason));}else{row.append(node('p',r.kind+' '+r.item_id+' · '+r.details.status),node('p','Assigned to: '+(r.details.assigned_owner||'Unassigned')),node('p','Customer update: '+r.details.customer_update),node('p','Internal note: '+r.details.internal_note));}list.append(row);}}
+
 async function outages(){
  const list=$('adminOutages');list.textContent='Checking provider incident feed…';
  try{const response=await fetch('https://status.supabase.com/api/v2/incidents.json',{signal:AbortSignal.timeout(8000)});if(!response.ok)throw Error();const data=await response.json();list.replaceChildren();for(const r of data.incidents.slice(0,5)){const p=node('p',r.name+' · '+r.status+' · '+date(r.updated_at));list.append(p);}if(!data.incidents.length)list.textContent='No incidents listed by the provider.';}
