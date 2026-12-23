@@ -1,0 +1,27 @@
+name: Truckload subscription UI evidence (isolated test)
+on:
+  push:
+    branches: [release/subscription-review-captures]
+  workflow_dispatch:
+jobs:
+  capture:
+    if: github.ref == 'refs/heads/release/subscription-review-captures'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm ci --no-audit --no-fund
+      - run: npm run build:cloud
+      - run: npm install --no-save --package-lock=false playwright
+      - run: npx playwright install --with-deps chromium
+      - name: Capture actual app UI with isolated StoreKit and account fixtures
+        run: node review-tools/capture.cjs
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Truckload-Subscription-UI-Test-Captures
+          path: subscription-review-captures/*.png
+          retention-days: 14
