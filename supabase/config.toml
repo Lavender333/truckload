@@ -442,3 +442,7 @@ verify_jwt = false
 [functions.public-stats]
 # Retired endpoint returns 410 to all callers, including cached clients.
 verify_jwt = false
+
+[functions.apple-subscription-notifications]
+# Apple authenticates through certificate-chain-verified signed JWS, not Supabase JWT.
+verify_jwt = false
