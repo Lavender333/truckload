@@ -1,0 +1,55 @@
+name: Internal subscription sandbox project
+on:
+  push:
+    branches: ['release/subscription-sandbox-cloud']
+    paths:
+      - '.github/workflows/subscription-sandbox.yml'
+      - 'ios/**'
+      - 'scripts/**'
+      - 'src/**'
+      - 'dist/**'
+      - 'tests/**'
+  workflow_dispatch:
+jobs:
+  sandbox:
+    if: github.ref == 'refs/heads/release/subscription-sandbox-cloud'
+    runs-on: xcode-27
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Prepare isolated TestFlight sandbox project
+        env:
+          CI_BRANCH: ${{ github.ref_name }}
+          CI_PRIMARY_REPOSITORY_PATH: ${{ github.workspace }}
+        run: bash ios/App/ci_scripts/ci_post_clone.sh
+      - name: Build unsigned simulator and device test apps
+        run: |
+          npm run ios:build:simulator
+          npm run ios:build:device
+      - name: Check compiled native subscriptions and staging config
+        run: |
+          set -euo pipefail
+          for app in build/DerivedData/Build/Products/Debug-iphonesimulator/App.app build/DerivedData/Build/Products/Release-iphoneos/App.app; do
+            [[ "$(/usr/libexec/PlistBuddy -c 'Print :TruckloadSubscriptionsEnabled' "$app/Info.plist")" == true ]]
+            [[ "$(/usr/libexec/PlistBuddy -c 'Print :TruckloadSubscriptionSandboxOnly' "$app/Info.plist")" == true ]]
+            grep -Fq 'https://jhmggblarsgdtpyclzln.supabase.co' "$app/public/cloud-config.js"
+            ! grep -Fq 'https://wxaghlxbiglxaqnbtjky.supabase.co' "$app/public/cloud-config.js"
+            bash scripts/check-ios-archive-versions.sh "$(/usr/libexec/PlistBuddy -c 'Print :DTSDKName' "$app/Info.plist")" "$(/usr/libexec/PlistBuddy -c 'Print :MinimumOSVersion' "$app/Info.plist")"
+          done
+      - name: Package Xcode project for owner signing
+        run: |
+          zip -qry Truckload-Sandbox-Xcode-Project.zip ios
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Truckload-Sandbox-Xcode-Project
+          path: Truckload-Sandbox-Xcode-Project.zip
+          retention-days: 14
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Truckload-Sandbox-Simulator-App
+          path: build/DerivedData/Build/Products/Debug-iphonesimulator/App.app
+          retention-days: 14
