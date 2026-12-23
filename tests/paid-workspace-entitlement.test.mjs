@@ -1,0 +1,45 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {readFile} from 'node:fs/promises';
+import {PGlite} from '@electric-sql/pglite';
+const a='11111111-1111-4111-8111-111111111111',b='22222222-2222-4222-8222-222222222222';
+const payload=JSON.stringify({format:'truckload-cloud-backup',version:1,records:{'sagi-trips':'[]'}});
+test('paid workspace RLS isolates accounts, Apple environments and expired access',async()=>{
+ const db=new PGlite();
+ try{
+  await db.exec(`create role anon;create role authenticated;create role service_role bypassrls;create schema auth;
+    create table auth.users(id uuid primary key);
+    create function auth.uid() returns uuid language sql stable as $$select nullif(current_setting('request.jwt.claim.sub',true),'')::uuid$$;
+    create function auth.jwt() returns jsonb language sql stable as $$select jsonb_build_object('is_anonymous',coalesce(nullif(current_setting('request.jwt.claim.is_anonymous',true),''),'false')::boolean)$$;
+    grant usage on schema auth,public to anon,authenticated,service_role;
+    grant execute on function auth.uid(),auth.jwt() to anon,authenticated,service_role;
+    insert into auth.users values ('${a}'),('${b}');`);
+  await db.exec(await readFile(new URL('../supabase/migrations/20261223160845_apple_paid_workspace_entitlement.sql',import.meta.url),'utf8'));
+  const user=async(id,anonymous=false)=>db.exec(`reset role;set role authenticated;select set_config('request.jwt.claim.sub','${id}',false);select set_config('request.jwt.claim.is_anonymous','${anonymous}',false)`);
+  const grant=async(id,env,status='trial')=>{await db.exec('reset role;set role service_role');await db.query(`insert into public.apple_paid_entitlements values ($1,$2,$3,now(),now()+interval '1 hour',now()+interval '5 minutes') on conflict(user_id,environment) do update set status=excluded.status,verified_at=excluded.verified_at,expires_at=excluded.expires_at,valid_until=excluded.valid_until`,[id,env,status]);};
+  const insert=(id,env,data=payload)=>db.query('insert into public.paid_workspace_records(user_id,environment,payload) values ($1,$2,$3) returning revision',[id,env,data]);
+  await db.exec('set role anon');await assert.rejects(db.query('select * from public.paid_workspace_records'),/permission denied/);
+  await user(a);await assert.rejects(insert(a,'Production'),/row-level security/);
+  await assert.rejects(db.query(`select public.record_apple_paid_entitlement($1,'Production','trial',now(),now()+interval '1 hour',now()+interval '5 minutes')`,[a]),/permission denied/);
+  await assert.rejects(db.query(`insert into public.apple_paid_entitlements values ($1,'Production','trial',now(),now()+interval '1 hour',now()+interval '5 minutes')`,[a]),/permission denied/);
+  await grant(a,'Sandbox');await user(a);
+  assert.equal((await insert(a,'Sandbox')).rows[0].revision,1);
+  await assert.rejects(insert(a,'Production'),/row-level security/);
+  await assert.rejects(insert(b,'Sandbox'),/row-level security/);
+  await grant(a,'Production','subscribed');
+  assert.equal((await db.query(`select public.record_apple_paid_entitlement($1,'Production','inactive',now()-interval '1 minute',now()-interval '1 minute',now()) as applied`,[a])).rows[0].applied,false);
+  await user(a);
+  await assert.rejects(insert(a,'Production',JSON.stringify({format:'truckload-cloud-backup',version:1,records:{secret:'test'}})),/paid_workspace_shape/);
+  assert.equal((await insert(a,'Production')).rows[0].revision,1);
+  await assert.rejects(db.query(`update public.paid_workspace_records set environment='Production' where environment='Sandbox'`),/identity cannot change/);
+  assert.equal((await db.query(`update public.paid_workspace_records set payload=$1 where environment='Production' and revision=1 returning revision`,[payload])).rows[0].revision,2);
+  assert.equal((await db.query(`update public.paid_workspace_records set payload=$1 where environment='Production' and revision=1 returning revision`,[payload])).rows.length,0);
+  await user(b);assert.equal((await db.query('select * from public.paid_workspace_records')).rows.length,0);assert.equal((await db.query('select * from public.apple_paid_entitlements')).rows.length,0);
+  await user(a,true);assert.equal((await db.query('select * from public.paid_workspace_records')).rows.length,0);
+  await db.exec(`reset role;set role service_role;update public.apple_paid_entitlements set verified_at=now()-interval '10 minutes',valid_until=now()-interval '5 minutes' where environment='Production'`);
+  await user(a);assert.equal((await db.query('select * from public.paid_workspace_records')).rows.length,2);
+  assert.equal((await db.query(`update public.paid_workspace_records set payload=$1 where environment='Production' returning revision`,[payload])).rows.length,0);
+  assert.equal((await db.query(`delete from public.paid_workspace_records where environment='Production' returning revision`)).rows.length,1);
+  await assert.rejects(insert(a,'Production'),/row-level security/);
+ }finally{await db.close();}
+});
