@@ -6,7 +6,7 @@ const account='abc123', now=1800000000000, env='Sandbox';
 const tx={bundleId:'online.truelavender.truckload',environment:env,appAccountToken:account,
  productId:'online.truelavender.truckload.monthly',type:'Auto-Renewable Subscription',originalTransactionId:'1234',transactionId:'5678',expiresDate:now+3600000};
 const verify=(t=tx,status=1,renewal)=>verifiedSubscription(t,status,renewal,account,env,now);
-const access=verification=>subscriptionAccess({accountId:account,verification,nowMs:now});
+const access=verification=>subscriptionAccess({accountId:account,environment:env,verification:verification?{...verification,environment:env}:verification,nowMs:now});
 test('signed free trial and paid period distinguish access, bounded by verification TTL',()=>{
  const trial=verify({...tx,offerDiscountType:'FREE_TRIAL'});
  assert.equal(trial.status,'trial');assert.equal(trial.validUntilMs,now+300000);assert.equal(access(trial).canCreateTrips,true);
