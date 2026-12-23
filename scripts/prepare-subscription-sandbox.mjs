@@ -21,6 +21,6 @@ cpSync('ios',resolve(workspace,'ios'),{recursive:true});
 const app=resolve(workspace,'ios/App/App');
 run('/usr/libexec/PlistBuddy',['-c','Set :TruckloadSubscriptionsEnabled true',resolve(app,'Info.plist')]);
 run('/usr/libexec/PlistBuddy',['-c','Set :TruckloadSubscriptionSandboxOnly true',resolve(app,'Info.plist')]);
-writeFileSync(resolve(app,'public/cloud-config.js'),`window.TRUCKLOAD_CLOUD = ${JSON.stringify({enabled:true,url:url.origin,publishableKey:key})};\n`);
+writeFileSync(resolve(app,'public/cloud-config.js'),`window.TRUCKLOAD_CLOUD = ${JSON.stringify({enabled:true,billingMode:"Sandbox",url:url.origin,publishableKey:key})};\n`);
 console.log('Sandbox-only native project: '+resolve(workspace,'ios/App/App.xcodeproj'));
 console.log('Open on an isolated test device or TestFlight test build only. No production data or live billing.');

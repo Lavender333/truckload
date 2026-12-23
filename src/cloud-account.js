@@ -1,5 +1,6 @@
 import { createClient } from '@supabase/supabase-js';
 import { subscriptionPlans } from './subscription-plans.mjs';
+import {createPaidRuntime,createWorkspaceCoordinator,applyAccessUI} from './paid-runtime.mjs';
 (async () => {
 const $ = id => document.getElementById(id);
 const core = window.TruckloadBackup;
@@ -14,7 +15,22 @@ const capabilities = isNative ? await native.capabilities() : {};
 let emailExpanded = false;
 if (isNative) authMode = 'email';
 const appleEnabled = configured && capabilities.appleSignIn === true;
-const subscriptionEnabled = configured && capabilities.subscriptions === true && capabilities.subscriptionSandboxOnly === true;
+const billingMode=isNative?(config?.billingMode??(capabilities.subscriptions===true?'Sandbox':null)):null;
+const paidMode=['Sandbox','Production'].includes(billingMode);
+const subscriptionEnabled = configured && paidMode && capabilities.subscriptions === true &&
+  capabilities.subscriptionSandboxOnly === (billingMode==='Sandbox');
+let storeEnvironment=null;
+if(subscriptionEnabled){
+ try{const result=await native.environment();if(['Sandbox','Production'].includes(result.environment)&&
+ (billingMode==='Production'||result.environment==='Sandbox'))storeEnvironment=result.environment;}catch{}
+}
+let coordinator=null,syncTimer=null;
+const runtime=createPaidRuntime({enabled:paidMode,storage:localStorage,onChange:()=>applyAccessUI(runtime),
+ onWrite:()=>{coordinator?.markDirty();clearTimeout(syncTimer);syncTimer=setTimeout(()=>void coordinator?.flush(),500);},
+ onLock:()=>{coordinator?.stop();document.querySelector('main').hidden=true;location.hash='account';location.reload();}});
+window.TruckloadAccess=runtime;window.refreshTruckloadAccess=()=>applyAccessUI(runtime);
+if(paidMode){$('paidSyncDisclosure').hidden=false;$('legacyCloudBackup').hidden=true;$('cloudBackupInfo').hidden=true;$('paidSyncStatus').hidden=false;}
+
 const secureSession = appleEnabled || subscriptionEnabled;
 let storeReady = false;
 let accountProfile=null,profileLoaded=false;
@@ -188,10 +204,19 @@ async function reportFailure(kind) {
  try { await client.functions.invoke('app-inbox',{body:{action:'event',kind}}); } catch {} // Best effort, no business data or credentials.
 }
 async function signedIn(message='Signed in. Nothing has been uploaded.') {
+ if(paidMode){
+  if(!storeEnvironment){status.textContent='Billing environment unavailable. Sign out and reopen Truckload.';return;}
+  if(!runtime.identity(user.id,storeEnvironment))return;
+  if(!coordinator){
+   coordinator=createWorkspaceCoordinator({runtime,client,core,storage:localStorage,onStatus:value=>{$('paidSyncStatus').textContent=value;}});
+   await coordinator.initialize();
+  }
+ }
+
  pendingEmail='';$('cloudConsent').checked=false;status.textContent=message;
  accountProfile=null;profileLoaded=false;fillProfile(null);$('profileAddressDetails').open=false;
  // A secondary backup/support outage must not make account creation look unsuccessful.
- const results=await Promise.allSettled([refreshProfile(),refreshBackup(),refreshRequests(),...(subscriptionEnabled?[refreshStore()]:[])]);
+ const results=await Promise.allSettled([refreshProfile(),...(!paidMode?[refreshBackup()]:[]),refreshRequests(),...(subscriptionEnabled?[refreshStore()]:[])]);
  const failures=results.filter(r=>r.status==='rejected').map(r=>r.reason.message);
  if(failures.length)status.textContent=message+' '+failures.join(' ');
  window.refreshTruckloadRegistrationCount?.();
@@ -218,9 +243,10 @@ $('cloudSignOut').onclick = () => run(async () => {
   accountProfile=null;profileLoaded=false;fillProfile(null);$('profileAddressDetails').open=false;$('profileDetails').open=false;
   user = null; revision = null; settingPassword = false; pendingEmail='';authMode=isNative?'email':'signin';emailExpanded=false;$('cloudEmail').value='';$('cloudCode').value=''; $('cloudSupportUpdates').replaceChildren(); $('cloudRequests').replaceChildren(); $('cloudConsent').checked = false;
   status.textContent = 'Signed out. Local trips and documents remain on this device. Use your own device.';
+  if(paidMode)runtime.lock();
 });
-$('cloudRefresh').onclick = () => run(async () => { await currentUser(); await refreshBackup(); status.textContent = 'Cloud backup status refreshed.'; });
-$('cloudSave').onclick = () => run(async () => {
+$('cloudRefresh').onclick = () => run(async () => { if(paidMode)throw Error('Use your private workspace instead.'); await currentUser(); await refreshBackup(); status.textContent = 'Cloud backup status refreshed.'; });
+$('cloudSave').onclick = () => run(async () => { if(paidMode)throw Error('Use your private workspace instead.');
   const account = await currentUser();
   if (!$('cloudConsent').checked) throw Error('Confirm the backup contents and destination first.');
   core.assertOwner(localStorage, account.id);
@@ -238,8 +264,8 @@ $('cloudSave').onclick = () => run(async () => {
   $('cloudBackupInfo').textContent = 'Latest backup: ' + new Date(data.saved_at).toLocaleString();
   status.textContent = 'Cloud backup saved. Keep original PDFs and photos separately.';
 });
-$('cloudDownload').onclick = () => run(async () => { download(await getBackup()); status.textContent = 'Download prepared. Check Files/Downloads and keep it secure.'; });
-$('cloudRestore').onclick = () => run(async () => {
+$('cloudDownload').onclick = () => run(async () => { if(paidMode)throw Error('Use your private workspace instead.'); download(await getBackup()); status.textContent = 'Download prepared. Check Files/Downloads and keep it secure.'; });
+$('cloudRestore').onclick = () => run(async () => { if(paidMode)throw Error('Use your private workspace instead.');
   const payload = await getBackup();
   if (!confirm('Restore this cloud backup onto this device? This is available only when local records are empty. Documents are not restored.')) return;
   core.restoreEmpty(localStorage, payload, user.id);
@@ -283,8 +309,11 @@ $('nativeAppleSignIn').onclick = () => run(async () => {
 const storeStatus = $('nativeSubscriptionStatus');
 async function storeRequest(action, fields = {}) {
   const account = await currentUser();
-  const {data,error} = await client.functions.invoke('verify-apple-subscription',{body:{action,...fields}});
-  if(error || !data || data.accountId !== account.id || data.ready !== true || data.environment !== 'Sandbox' || typeof data.active !== 'boolean') throw Error('Subscription service is unavailable. Try again later.');
+  if(!storeEnvironment)throw Error('Billing environment unavailable');
+  const {data,error} = await client.functions.invoke('verify-apple-subscription',{body:{action,environment:storeEnvironment,...fields}});
+  if(error || !data || data.accountId !== account.id || data.ready !== true || data.environment !== storeEnvironment || typeof data.active !== 'boolean' || data.verification?.accountId!==account.id || data.active!==['trial','subscribed'].includes(data.verification.status)) throw Error('Subscription service is unavailable. Try again later.');
+  if((await currentUser()).id!==account.id)throw Error('Account changed');
+  runtime.setVerification(data);
   return {account,data};
 }
 async function acceptTransaction(transaction, accountId) {
@@ -301,13 +330,13 @@ async function reconcileStore(sync = false) {
 }
 async function refreshStore() {
   storeReady=false; $('nativePlans').replaceChildren();
-  storeStatus.textContent='Checking your test subscription…';
+  storeStatus.textContent='Checking your subscription…';
   try {
     await storeRequest('status');
     const otherAccount = await reconcileStore();
     const {data} = await storeRequest('status');
     storeReady=true;
-    if(data.active === true) {storeStatus.textContent='Your Sandbox subscription is active. This is a test purchase.'; return;}
+    if(data.active === true) {storeStatus.textContent=storeEnvironment==='Sandbox'?'Your test subscription is active. No real charge.':'Your subscription is active.';void coordinator?.flush(); return;}
     storeStatus.textContent=otherAccount?'A subscription is linked to another Truckload account. Sign in with that account to restore it.':'Choose your subscription.';
     if(otherAccount) return;
     const result=await native.products();
@@ -317,7 +346,7 @@ async function refreshStore() {
       const description=document.createElement('p'); description.className='hint';
       description.textContent=plan.disclosure;
       button.onclick=()=>run(async()=>{
-        if(!storeReady)return;
+        if(!storeReady||!storeEnvironment)return;
         const {account,data}=await storeRequest('status');
         if(data.active===true){await refreshStore();return;}
         const choices=subscriptionPlans((await native.products()).products);
@@ -336,7 +365,7 @@ async function refreshStore() {
     }
     if(!$('nativePlans').children.length)storeStatus.textContent='No App Store plans are available yet.';
   }catch{
-    storeReady=false; $('nativePlans').replaceChildren();
+    runtime.setVerification(null);storeReady=false; $('nativePlans').replaceChildren();
     storeStatus.textContent='Subscription service is unavailable. Your saved trips are still available.';
   }finally{render();}
 }
@@ -351,10 +380,19 @@ if (secureSession) await run(async()=>{
     user=verified.data.user; await signedIn('Signed in. Your saved trips are available.');
   }
 });
-document.addEventListener('visibilitychange',()=>{if(!document.hidden && subscriptionEnabled && user && !busy)void run(refreshStore);});
+document.addEventListener('visibilitychange',()=>{if(!document.hidden && subscriptionEnabled && user){runtime.setVerification(null);if(!busy)void run(refreshStore);}});
 if(subscriptionEnabled && native.onSubscriptionUpdated) {
   void native.onSubscriptionUpdated(()=>{if(user && !busy)void run(refreshStore);}).catch(()=>{});
 }
+if(paidMode){
+ client?.auth.onAuthStateChange((event,session)=>{
+  const current=runtime.get().accountId;
+  if(current&&(!session?.user||session.user.id!==current))runtime.lock();
+ });
+ setInterval(()=>{applyAccessUI(runtime);if(user&&subscriptionEnabled&&!busy&&!document.hidden)void run(refreshStore);},60000);
+ setInterval(()=>applyAccessUI(runtime),1000);
+ new MutationObserver(()=>applyAccessUI(runtime)).observe(document.querySelector('main'),{childList:true,subtree:true});
+}
 if (!configured) status.textContent = 'Cloud sign-in is being configured. Your local calculator and data remain available.';
 
-})().catch(()=>{const status=document.getElementById("cloudStatus");if(status)status.textContent="Account service is unavailable. Your local trips are still available.";});
+})().catch(()=>{const status=document.getElementById('cloudStatus');if(status)status.textContent='Account service is unavailable. Reopen Truckload.';}).finally(()=>window.finishTruckloadBoot?.());

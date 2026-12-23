@@ -17,6 +17,7 @@
       setItem: (key, value) => invoke('sessionSet', {key, value}),
       removeItem: key => invoke('sessionRemove', {key})
     },
+    environment: () => invoke('environment'),
     products: () => invoke('products'),
     purchase: (productId, accountId) => invoke('purchase', {productId, accountId}),
     restore: (accountId, sync = false) => invoke('restore', {accountId, sync}),

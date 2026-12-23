@@ -22,6 +22,7 @@ public class TruckloadNativePlugin: CAPPlugin, CAPBridgedPlugin, ASAuthorization
         CAPPluginMethod(name: "sessionGet", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "sessionSet", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "sessionRemove", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "environment", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "products", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "purchase", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "restore", returnType: CAPPluginReturnPromise),
@@ -30,10 +31,9 @@ public class TruckloadNativePlugin: CAPPlugin, CAPBridgedPlugin, ASAuthorization
     ]
     private var appleEnabled: Bool { Bundle.main.object(forInfoDictionaryKey: "TruckloadAppleSignInEnabled") as? Bool == true }
     private var sandboxOnly: Bool { Bundle.main.object(forInfoDictionaryKey: "TruckloadSubscriptionSandboxOnly") as? Bool == true }
-    // The current checkout is only approved for sandbox purchase testing. A
-    // future paid release must deliberately remove this guard after all gates.
+    // Release flags are explicit; production checkout remains disabled until a signed paid archive is prepared.
     private var subscriptionsEnabled: Bool {
-        sandboxOnly && (Bundle.main.object(forInfoDictionaryKey: "TruckloadSubscriptionsEnabled") as? Bool == true)
+        (Bundle.main.object(forInfoDictionaryKey: "TruckloadSubscriptionsEnabled") as? Bool == true)
     }
     private var pending: CAPPluginCall?
     private var transactionUpdatesTask: Task<Void, Never>?
@@ -127,7 +127,7 @@ public class TruckloadNativePlugin: CAPPlugin, CAPBridgedPlugin, ASAuthorization
             call.reject("Session storage is unavailable."); return nil
         }
         return [kSecClass as String: kSecClassGenericPassword,
-                kSecAttrService as String: subscriptionsEnabled ? "online.truelavender.truckload.sandbox.auth" : "online.truelavender.truckload.auth",
+                kSecAttrService as String: subscriptionsEnabled && sandboxOnly ? "online.truelavender.truckload.sandbox.auth" : "online.truelavender.truckload.auth",
                 kSecAttrAccount as String: key]
     }
     @objc func sessionGet(_ call: CAPPluginCall) {
@@ -160,10 +160,42 @@ public class TruckloadNativePlugin: CAPPlugin, CAPBridgedPlugin, ASAuthorization
         if result == errSecSuccess || result == errSecItemNotFound { call.resolve() } else { call.reject("Secure session could not be removed.") }
     }
 
+    @available(iOS 15.0, *)
+    private func storeEnvironment() async throws -> String {
+        let environment: String
+        if #available(iOS 16.0, *) {
+            guard case .verified(let transaction) = try await AppTransaction.shared else {
+                throw NSError(domain: "TruckloadStore", code: 4)
+            }
+            if transaction.environment == .sandbox { environment = "Sandbox" }
+            else if transaction.environment == .production { environment = "Production" }
+            else { throw NSError(domain: "TruckloadStore", code: 4) }
+        } else {
+            // iOS 15 receipt name is only a routing hint. The server verifies
+            // every signed transaction in exactly the selected environment.
+            guard let receipt = Bundle.main.appStoreReceiptURL,
+                  FileManager.default.fileExists(atPath: receipt.path) else {
+                throw NSError(domain: "TruckloadStore", code: 4)
+            }
+            if receipt.lastPathComponent == "sandboxReceipt" { environment = "Sandbox" }
+            else if receipt.lastPathComponent == "receipt" { environment = "Production" }
+            else { throw NSError(domain: "TruckloadStore", code: 4) }
+        }
+        if sandboxOnly && environment != "Sandbox" { throw NSError(domain: "TruckloadStore", code: 5) }
+        return environment
+    }
+    @objc func environment(_ call: CAPPluginCall) {
+        guard subscriptionsEnabled, #available(iOS 15.0, *) else { call.reject("Subscriptions are not available."); return }
+        Task { @MainActor in
+            do { call.resolve(["environment": try await self.storeEnvironment()]) }
+            catch { call.reject("App Store environment could not be confirmed."); }
+        }
+    }
+
     @objc func products(_ call: CAPPluginCall) {
         guard subscriptionsEnabled, #available(iOS 15.0, *) else { call.reject("Subscriptions are not available."); return }
         Task { @MainActor in
-            do { call.resolve(["products": try await TruckloadStore.products()]) }
+            do { _ = try await self.storeEnvironment(); call.resolve(["products": try await TruckloadStore.products()]) }
             catch { call.reject("Could not load App Store plans. Try again.") }
         }
     }
@@ -173,7 +205,7 @@ public class TruckloadNativePlugin: CAPPlugin, CAPBridgedPlugin, ASAuthorization
             call.reject("Subscriptions are not available."); return
         }
         Task { @MainActor in
-            do { call.resolve(try await TruckloadStore.purchase(id: id, account: account)) }
+            do { _ = try await self.storeEnvironment(); call.resolve(try await TruckloadStore.purchase(id: id, account: account)) }
             catch { call.reject("Purchase could not be confirmed. Check your App Store account or restore purchases.") }
         }
     }
@@ -183,7 +215,7 @@ public class TruckloadNativePlugin: CAPPlugin, CAPBridgedPlugin, ASAuthorization
             call.reject("Subscriptions are not available."); return
         }
         Task { @MainActor in
-            do { call.resolve(try await TruckloadStore.restore(account: account, sync: call.getBool("sync") == true)) }
+            do { _ = try await self.storeEnvironment(); call.resolve(try await TruckloadStore.restore(account: account, sync: call.getBool("sync") == true)) }
             catch { call.reject("Purchases could not be restored. Try again.") }
         }
     }

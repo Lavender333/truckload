@@ -8,7 +8,20 @@ get() { /usr/libexec/PlistBuddy -c "Print :$1" "$app/Info.plist"; }
 [[ "$(get CFBundleIdentifier)" == 'online.truelavender.truckload' ]]
 bash "$(dirname "$0")/check-ios-archive-versions.sh" "$(get DTSDKName)" "$(get MinimumOSVersion)"
 [[ "$(get DTPlatformName)" == iphoneos ]]
-[[ "$(get TruckloadSubscriptionsEnabled)" == false ]] || { echo "Sandbox subscriptions enabled; not a public release candidate." >&2; exit 1; }
+if [[ "${2:-}" == --paid-review ]]; then
+  [[ "$(get TruckloadSubscriptionsEnabled)" == true && "$(get TruckloadSubscriptionSandboxOnly)" == false ]]
+  node --input-type=module - "$app/public/cloud-config.js" <<'JS'
+import {readFileSync} from 'node:fs';
+import vm from 'node:vm';
+const context={window:{}};
+vm.runInNewContext(readFileSync(process.argv[2],'utf8'),context);
+const c=context.window.TRUCKLOAD_CLOUD;
+if(c?.billingMode!=='Production'||c.url!=='https://wxaghlxbiglxaqnbtjky.supabase.co'||!/^sb_publishable_[-A-Za-z0-9_]+$/.test(c.publishableKey))throw Error('Expected production config');
+JS
+  [[ -f "$app/public/paid-boot.js" ]]
+else
+  [[ "$(get TruckloadSubscriptionsEnabled)" == false ]] || { echo "Subscription-enabled archive requires explicit paid review validation." >&2; exit 1; }
+fi
 installer="$(get CFBundleExecutable)"
 [[ -f "$app/$installer" && -f "$app/public/index.html" ]]
 codesign --verify --deep --strict --verbose=2 "$app"
