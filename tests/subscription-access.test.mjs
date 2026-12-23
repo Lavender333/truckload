@@ -1,40 +1,33 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {subscriptionAccess} from '../src/subscription-access.mjs';
-const nowMs=10000,accountId='driver-a';
-const verified=(status,overrides={})=>({accountId,status,validUntilMs:nowMs+1000,expiresAtMs:nowMs+10000,...overrides});
-test('public paid-access model has no permanent free calculator',()=>{
- const access=subscriptionAccess({nowMs});
- assert.equal(access.screen,'sign-in');
- assert.equal(access.canUseCalculator,false);
- assert.equal(access.canCreateTrips,false);
- assert.equal(access.canViewRecords,false);
+const nowMs=10000,accountId='driver-a',environment='Production';
+const verified=(status,overrides={})=>({accountId,environment,status,validUntilMs:nowMs+1000,expiresAtMs:nowMs+10000,...overrides});
+const access=verification=>subscriptionAccess({accountId,environment,nowMs,verification});
+test('free manual calculator stays available, paid actions require sign in',()=>{
+ const result=subscriptionAccess({nowMs});
+ assert.equal(result.screen,'sign-in');assert.equal(result.canUseCalculator,true);
+ assert.equal(result.canCreateTrips,false);assert.equal(result.canViewRecords,false);assert.equal(result.canScanDocuments,false);
 });
-test('verified trial and current paid subscription unlock all tools',()=>{
+test('verified trial and paid subscription unlock paid tools',()=>{
  for(const status of ['trial','subscribed']){
-  const access=subscriptionAccess({accountId,nowMs,verification:verified(status)});
-  for(const key of ['canUseCalculator','canScanDocuments','canCreateTrips','canEditRecords','canTrackFuel','canTrackBusinessCosts'])assert.equal(access[key],true);
-  assert.equal(access.screen,'app');
+  const result=access(verified(status));
+  for(const key of ['canUseCalculator','canScanDocuments','canCreateTrips','canEditRecords','canTrackFuel','canTrackBusinessCosts'])assert.equal(result[key],true);
+  assert.equal(result.screen,'app');
  }
 });
-test('inactive/expired entitlement keeps records readable, exportable and account deletable',()=>{
+test('inactive or expired access preserves records, export, account deletion and free calculator',()=>{
  for(const verification of [verified('inactive'),verified('subscribed',{expiresAtMs:nowMs})]){
-  const access=subscriptionAccess({accountId,nowMs,verification});
-  assert.equal(access.screen,'choose-plan');
-  assert.equal(access.canUseCalculator,false);
-  assert.equal(access.canEditRecords,false);
-  assert.equal(access.canViewRecords,true);
-  assert.equal(access.canExportRecords,true);
-  assert.equal(access.canDeleteAccount,true);
-  assert.equal(access.canRestorePurchases,true);
+  const result=access(verification);
+  assert.equal(result.screen,'choose-plan');assert.equal(result.canUseCalculator,true);
+  assert.equal(result.canEditRecords,false);assert.equal(result.canViewRecords,true);
+  assert.equal(result.canExportRecords,true);assert.equal(result.canDeleteAccount,true);assert.equal(result.canRestorePurchases,true);
  }
 });
-test('missing, stale, mismatched or unknown verification never unlocks tools',()=>{
- for(const verification of [null,verified('subscribed',{accountId:'driver-b'}),verified('trial',{validUntilMs:nowMs}),verified('unknown'),{status:'trial'}]){
-  const access=subscriptionAccess({accountId,nowMs,verification});
-  assert.equal(access.screen,'checking-access');
-  assert.equal(access.canUseCalculator,false);
-  assert.equal(access.canCreateTrips,false);
-  assert.equal(access.canViewRecords,true);
+test('missing, stale, mismatched or unknown verification never unlocks paid tools',()=>{
+ for(const verification of [null,verified('subscribed',{accountId:'driver-b'}),verified('trial',{validUntilMs:nowMs}),verified('unknown'),{status:'trial'},verified('trial',{environment:'Sandbox'})]){
+  const result=access(verification);
+  assert.equal(result.screen,'checking-access');assert.equal(result.canUseCalculator,true);
+  assert.equal(result.canCreateTrips,false);assert.equal(result.canViewRecords,true);
  }
 });
