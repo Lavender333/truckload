@@ -1,27 +1,28 @@
-name: Truckload subscription UI evidence (isolated test)
+name: Retrieve subscription UI test captures
 on:
   push:
     branches: [release/subscription-review-captures]
-  workflow_dispatch:
 jobs:
-  capture:
+  retrieve:
     if: github.ref == 'refs/heads/release/subscription-review-captures'
     runs-on: ubuntu-latest
     permissions:
+      actions: read
       contents: read
+    strategy:
+      matrix:
+        plan: [Monthly, Annual]
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
-        with:
-          node-version: '22'
-      - run: npm ci --no-audit --no-fund
-      - run: npm run build:cloud
-      - run: npm install --no-save --package-lock=false playwright
-      - run: npx playwright install --with-deps chromium
-      - name: Capture actual app UI with isolated StoreKit and account fixtures
-        run: node review-tools/capture.cjs
-      - uses: actions/upload-artifact@v4
+      - uses: actions/download-artifact@v4
         with:
           name: Truckload-Subscription-UI-Test-Captures
-          path: subscription-review-captures/*.png
-          retention-days: 14
+          run-id: 51366709392
+          github-token: ${{ github.token }}
+      - name: Output non-sensitive screenshot bytes and checksum
+        env:
+          PLAN: ${{ matrix.plan }}
+        run: |
+          set -euo pipefail
+          file="Truckload-$PLAN-Subscription-UI.png"
+          sha256sum "$file"
+          base64 -w 100 "$file" | sed 's/^/SCREENSHOT_BYTES:/'
