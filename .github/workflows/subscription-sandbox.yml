@@ -38,7 +38,17 @@ jobs:
             [[ "$(/usr/libexec/PlistBuddy -c 'Print :TruckloadSubscriptionSandboxOnly' "$app/Info.plist")" == true ]]
             grep -Fq 'https://jhmggblarsgdtpyclzln.supabase.co' "$app/public/cloud-config.js"
             ! grep -Fq 'https://wxaghlxbiglxaqnbtjky.supabase.co' "$app/public/cloud-config.js"
-            bash scripts/check-ios-archive-versions.sh "$(/usr/libexec/PlistBuddy -c 'Print :DTSDKName' "$app/Info.plist")" "$(/usr/libexec/PlistBuddy -c 'Print :MinimumOSVersion' "$app/Info.plist")"
+            sdk="$(/usr/libexec/PlistBuddy -c 'Print :DTSDKName' "$app/Info.plist")"
+            minimum="$(/usr/libexec/PlistBuddy -c 'Print :MinimumOSVersion' "$app/Info.plist")"
+            if [[ "$app" == *Debug-iphonesimulator* ]]; then
+              [[ "$sdk" =~ ^iphonesimulator([1-9][0-9]*)([.][0-9]+)*$ ]]
+              (( ${BASH_REMATCH[1]} >= 27 ))
+              [[ "$minimum" =~ ^([1-9][0-9]*)([.][0-9]+)*$ ]]
+              (( ${BASH_REMATCH[1]} >= 15 ))
+              printf 'Simulator SDK %s; minimum iOS %s\n' "$sdk" "$minimum"
+            else
+              bash scripts/check-ios-archive-versions.sh "$sdk" "$minimum"
+            fi
           done
       - name: Package Xcode project for owner signing
         run: |
