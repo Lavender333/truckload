@@ -7,7 +7,7 @@ const source=fs.readFileSync(new URL('../src/cloud-account.js',import.meta.url),
 const html=fs.readFileSync(new URL('../dist/index.html',import.meta.url),'utf8');
 const user={id:'account-1',email:'driver@example.com',is_anonymous:false};
 const flush=()=>new Promise(resolve=>setImmediate(resolve));
-async function start({ios=true,apple=false,appleResult={status:'cancelled'},initialProfile=null,store=false,environment='Sandbox',purchaseResult={status:'cancelled'}}={}){
+async function start({ios=true,apple=false,appleResult={status:'cancelled'},initialProfile=null,store=false,environment='Sandbox',purchaseResult={status:'cancelled'},initialSession=false,workspace=false}={}){
  const nodes=new Map([...html.matchAll(/id="([^"]+)"/g)].map(([,id])=>[id,{
    value:'',textContent:'',hidden:false,disabled:false,checked:false,children:[],
    querySelectorAll:()=>[],setAttribute(){},replaceChildren(){this.children=[];},appendChild(n){this.children.push(n);},append(...n){this.children.push(...n);},focus(){this.focused=true;}
@@ -15,7 +15,8 @@ async function start({ios=true,apple=false,appleResult={status:'cancelled'},init
  const $=id=>{assert.ok(nodes.has(id),'Missing node: '+id);return nodes.get(id);};
  const calls=[];
  const auth={
-   getSession:async()=>({data:{session:null}}),
+   getSession:async()=>({data:{session:initialSession?{user}:null}}),
+   onAuthStateChange:()=>({data:{subscription:{unsubscribe(){}}}}),
    getUser:async()=>({data:{user}}),
    signInWithOtp:async args=>{calls.push(['otp',args]);return {data:{}};},
    verifyOtp:async args=>{calls.push(['verify',args]);return {data:{user}};},
@@ -34,11 +35,11 @@ async function start({ios=true,apple=false,appleResult={status:'cancelled'},init
   restore:async()=>({transactions:[],otherAccount:false}),purchase:async(id,account)=>{calls.push(['purchase',id,account]);return purchaseResult;},
   finish:async(id,account)=>calls.push(['finish',id,account]),manage:async()=>{},onSubscriptionUpdated:async()=>null};
  const document={getElementById:$,addEventListener(){},createElement:()=>({textContent:''})};
- const window={TruckloadNative:native,TRUCKLOAD_CLOUD:{enabled:true,url:'https://example.test',publishableKey:'public'}};
+ const window={...(workspace?{TruckloadWorkspace:{open:async(c,u)=>calls.push(['workspace',u.id])}}:{}),TruckloadNative:native,TRUCKLOAD_CLOUD:{enabled:true,url:'https://example.test',publishableKey:'public',providerAvailability:{apple,google:false}}};
  const client={auth,from,functions:{invoke:async(name,{body}={})=>{if(name!=='verify-apple-subscription')return {data:{rows:[]}};calls.push(['store',body?.action]);if(body?.action==='verify')active=true;return {data:{ready:true,accountId:user.id,environment,active,accepted:body?.action==='verify',transactionId:'456'}};}}};
- await vm.runInNewContext(source,{window,document,createClient:()=>client,subscriptionPlans,console});
+ let options;await vm.runInNewContext(source,{window,document,createClient:(url,key,o)=>{options=o;return client;},subscriptionPlans,console});
  const submit=async id=>{$(id).onsubmit({preventDefault(){}});await flush();};
- return {$,calls,submit};
+ return {$,calls,submit,options};
 }
 test('native welcome has two choices when Apple is enabled, email only when disabled',async()=>{
  for(const apple of [true,false]){
@@ -85,7 +86,7 @@ test('Apple cancellation leaves welcome open; successful Apple sign-in bypasses 
  assert.equal(verified.$('cloudSignedIn').hidden,false);
  assert.equal(verified.$('cloudSetPassword').hidden,true);
 });
-test('web retains existing creation and password sign-in forms',async()=>{
+test('web supports passwordless email and legacy password sign-in',async()=>{
  const {$,calls,submit}=await start({ios:false});
  assert.equal($('nativeWelcome').hidden,true);
  assert.equal($('webAuthChoices').hidden,false);
@@ -94,7 +95,7 @@ test('web retains existing creation and password sign-in forms',async()=>{
  $('cloudChooseCreate').onclick();$('cloudEmail').value=user.email;await submit('cloudSendCode');
  assert.equal(calls[0][1].options.shouldCreateUser,true);
  $('cloudCode').value='123456';await submit('cloudVerifyCode');
- assert.equal($('cloudSetPassword').hidden,false);
+ assert.equal($('cloudSetPassword').hidden,true);assert.equal($('cloudSignedIn').hidden,false);
 });
 
 test('new native users can supply or skip basic contact info; returning customers are not prompted again',async()=>{
@@ -140,11 +141,10 @@ test('optional address can be saved without names, edited, cleared, skipped and 
  const skipped=await start();await signIn(skipped);skipped.$('profileAddressLine1').value='Unsaved draft';skipped.$('skipProfileDetails').onclick();await flush();
  saved=skipped.calls.find(c=>c[0]==='profile')[1];assert.equal(saved.contact_details_completed,true);assert.ok(columns.every(col=>!(col in saved)));assert.equal(skipped.$('profileAddressLine1').value,'');
 });
-test('web registration keeps address fields hidden until verified account setup finishes',async()=>{
+test('web registration keeps address fields hidden until email verification finishes',async()=>{
  const { $,calls,submit }=await start({ios:false});
  $('cloudEmail').value=user.email;await submit('cloudSendCode');assert.equal($('driverProfile').hidden,true);
- $('cloudCode').value='123456';await submit('cloudVerifyCode');assert.equal($('driverProfile').hidden,true);
- $('cloudNewPassword').value=$('cloudConfirmPassword').value='safe test password 123';await submit('cloudSetPassword');
+ $('cloudCode').value='123456';await submit('cloudVerifyCode');assert.equal($('driverProfile').hidden,false);
  assert.equal($('driverProfile').hidden,false);assert.equal($('profileAddressDetails').open,false);
  $('profileAddressCountry').value='United States';await submit('profileNameForm');
  assert.equal(calls.filter(c=>c[0]==='profile').at(-1)[1].address_country,'United States');
@@ -172,4 +172,18 @@ test('sandbox UI refuses a production verification response',async()=>{
  assert.equal($('nativePlans').children.length,0);
  assert.match($('nativeSubscriptionStatus').textContent,/unavailable/);
  assert.equal(calls.filter(c=>c[0]==='purchase').length,0);
+});
+
+
+test('verified existing web and native sessions restore without requesting another code',async()=>{
+ for(const ios of [false,true]){
+  const {calls,options,$}=await start({ios,initialSession:true,workspace:true});
+  assert.equal(options.auth.persistSession,true);
+  assert.equal(options.auth.autoRefreshToken,true);
+  assert.equal(options.auth.detectSessionInUrl,!ios);
+  assert.equal(options.auth.storageKey,ios?'truckload-native-auth-v1':'truckload-web-auth-v2');
+  assert.deepEqual(calls.find(c=>c[0]==='workspace'),['workspace','account-1']);
+  assert.equal($('cloudSignedIn').hidden,false);
+  assert.equal(calls.some(c=>c[0]==='otp'),false);
+ }
 });

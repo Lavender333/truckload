@@ -12,10 +12,20 @@ const native = window.TruckloadNative;
 const isNative = native?.isIOS === true;
 const capabilities = isNative ? await native.capabilities() : {};
 let emailExpanded = false;
-if (isNative) authMode = 'email';
-const appleEnabled = configured && capabilities.appleSignIn === true;
+authMode = 'email';
+let external = config?.providerAvailability || {apple:false,google:false};
+if(configured && typeof window.fetch==='function'){
+ try{
+  const controller=new AbortController(),timeout=setTimeout(()=>controller.abort(),4000);
+  try{
+   const response=await window.fetch(config.url+'/auth/v1/settings',{headers:{apikey:config.publishableKey},signal:controller.signal});
+   if(response.ok){const settings=await response.json();external=settings.external||external;}
+  }finally{clearTimeout(timeout);}
+ }catch{}
+}
+const appleEnabled = configured && capabilities.appleSignIn === true && external.apple === true;
 const subscriptionEnabled = configured && capabilities.subscriptions === true && capabilities.subscriptionSandboxOnly === true;
-const secureSession = appleEnabled || subscriptionEnabled;
+const secureSession = isNative;
 let storeReady = false;
 let accountProfile=null,profileLoaded=false;
 // The same optional form is used after verified registration and on returning sign-in.
@@ -44,7 +54,7 @@ function fillProfile(data){
  $('legacyProfileName').hidden=!legacy;$('legacyProfileName').textContent=legacy?'Existing name: '+data.display_name:'';
 }
 const client = configured ? createClient(config.url, config.publishableKey, {
-  auth: { persistSession: secureSession, ...(secureSession ? {storage: native.storage, storageKey: 'truckload-native-auth-v1'} : {}), detectSessionInUrl: false, autoRefreshToken: true }
+  auth: { persistSession: true, ...(secureSession ? {storage: native.storage, storageKey: 'truckload-native-auth-v1'} : { storageKey:'truckload-web-auth-v2', flowType:'pkce' }), detectSessionInUrl: !isNative, autoRefreshToken: true }
 }) : null;
 function render() {
   panel.querySelectorAll('button,input,select').forEach(el => { el.disabled = busy || !configured; });
@@ -52,6 +62,8 @@ function render() {
   $('nativeAppleAuth').hidden = !appleEnabled;
   $('nativeEmailBack').hidden = !isNative || !emailExpanded;
   $('webAuthChoices').hidden = isNative;
+  if($('webSocial'))$('webSocial').hidden=isNative||(!external.apple&&!external.google);
+  for(const provider of ['apple','google'])if($('webOAuth'+provider))$('webOAuth'+provider).hidden=external[provider]!==true;
   $('cloudAuthIntro').hidden = isNative && !emailExpanded;
   $('driverProfile').hidden = !user || settingPassword || !profileLoaded;
   const profileComplete=accountProfile?.contact_details_completed===true;
@@ -73,9 +85,9 @@ function render() {
   $('cloudCodeFlow').hidden = authMode === 'signin' || (isNative && !emailExpanded);
   $('cloudSendCode').hidden = !!pendingEmail;
   $('cloudVerifyCode').hidden = !pendingEmail;
-  $('cloudChooseCreate').setAttribute('aria-pressed',String(authMode==='create'));
+  $('cloudChooseCreate').setAttribute('aria-pressed',String(authMode==='create'||authMode==='email'));
   $('cloudChooseSignIn').setAttribute('aria-pressed',String(authMode==='signin'));
-  $('cloudAuthIntro').textContent=isNative?'Enter your email to receive a sign-in code. We’ll create your account if you’re new.':authMode==='create'?'Create an account for optional cloud backup.':authMode==='reset'?'Get an email code to reset your password.':'Sign in to access your cloud backup.';
+  $('cloudAuthIntro').textContent=isNative?'Enter your email to receive a sign-in code. We’ll create your account if you’re new.':authMode==='create'||authMode==='email'?'Enter your email to receive a sign-in code. We’ll create your account if you’re new.':authMode==='reset'?'Get an email code to reset your password.':'Sign in to access your Truckload account.';
   $('cloudIdentity').textContent = user ? 'Signed in as ' + (user.email || 'Apple account') : '';
   $('cloudDeletion').hidden = !user || settingPassword;
   if (!user || settingPassword) { $('cloudDeletion').open = false; $('cloudRequestConfirm').checked = false; $('cloudDeletionStatus').textContent = ''; }
@@ -157,14 +169,14 @@ $('nativeEmailBack').onclick=()=>{
  if(busy||!isNative)return;
  emailExpanded=false;pendingEmail='';$('cloudCode').value='';$('cloudCodeDestination').textContent='';status.textContent='';render();$('nativeContinueEmail').focus();
 };
-$('cloudChooseCreate').onclick=()=>chooseAuth('create');
+$('cloudChooseCreate').onclick=()=>chooseAuth('email');
 $('cloudChooseSignIn').onclick=()=>chooseAuth('signin');
 $('cloudForgotPassword').onclick=()=>{chooseAuth('reset');$('cloudEmail').value=$('cloudLoginEmail').value.trim();};
 $('cloudChangeEmail').onclick=()=>{pendingEmail='';$('cloudCode').value='';status.textContent='Enter the email address you want to use.';render();};
 async function sendCode(){
  const email=pendingEmail||$('cloudEmail').value.trim().toLowerCase();
  const {error}=await client.auth.signInWithOtp({email,options:{shouldCreateUser:authMode==='create'||authMode==='email'}});
- if(error){reportFailure('email_request_failed');throw Error(error.status===429?'Please wait a minute before requesting another code.':(!error.status||error.name==='AuthRetryableFetchError')?'The account service could not be reached. Check your connection or try again later. Your local trips are still available.':error.status>=500?'The email service is temporarily unavailable. Please try again later.':'We could not send a verification code. Check your email address and try again.');}
+ if(error){reportFailure('email_request_failed');throw Error(error.status===429?'Please wait a minute before requesting another code.':(!error.status||error.name==='AuthRetryableFetchError')?'The account service could not be reached. Check your connection or try again later. Your saved records remain protected.':error.status>=500?'The email service is temporarily unavailable. Please try again later.':'We could not send a verification code. Check your email address and try again.');}
  pendingEmail=email;$('cloudCodeDestination').textContent='Enter the code sent to '+email+'.';
  status.textContent='Check your inbox and spam folder. Codes expire after 10 minutes.';
 }
@@ -177,8 +189,8 @@ $('cloudVerifyCode').onsubmit = event => {
     const { data, error } = await client.auth.verifyOtp({ email, token, type: 'email' });
     if (error || !data.user || data.user.is_anonymous) throw Error('That code could not be verified. Check the code or request a new one.');
     user = data.user; $('cloudCode').value = ''; $('cloudConsent').checked = false;
-    if(isNative && authMode==='email'){
-      settingPassword=false;emailExpanded=false;$('cloudEmail').value='';native.haptic('success');await signedIn('You’re signed in.');return;
+    if(authMode==='email'||(!isNative&&authMode==='create')){
+      settingPassword=false;emailExpanded=false;$('cloudEmail').value='';native?.haptic('success');await signedIn('You’re signed in.');return;
     }
     settingPassword = true;
     status.textContent = 'Email verified. Choose your password to continue.';
@@ -187,11 +199,12 @@ $('cloudVerifyCode').onsubmit = event => {
 async function reportFailure(kind) {
  try { await client.functions.invoke('app-inbox',{body:{action:'event',kind}}); } catch {} // Best effort, no business data or credentials.
 }
-async function signedIn(message='Signed in. Nothing has been uploaded.') {
+async function signedIn(message='Signed in. Loading your account.') {
  pendingEmail='';$('cloudConsent').checked=false;status.textContent=message;
  accountProfile=null;profileLoaded=false;fillProfile(null);$('profileAddressDetails').open=false;
  // A secondary backup/support outage must not make account creation look unsuccessful.
  const results=await Promise.allSettled([refreshProfile(),refreshBackup(),refreshRequests(),...(subscriptionEnabled?[refreshStore()]:[])]);
+ if(window.TruckloadWorkspace) await window.TruckloadWorkspace.open(client,await currentUser());
  const failures=results.filter(r=>r.status==='rejected').map(r=>r.reason.message);
  if(failures.length)status.textContent=message+' '+failures.join(' ');
  window.refreshTruckloadRegistrationCount?.();
@@ -208,21 +221,24 @@ $('cloudSetPassword').onsubmit=event=>{event.preventDefault();run(async()=>{
  if(password.length<12||password.length>128||password!==$('cloudConfirmPassword').value)throw Error('Use at least 12 characters and enter the same password twice.');
  const {error}=await client.auth.updateUser({password});
  if(error)throw Error('Password could not be saved. Choose another password or verify a fresh code.');
- $('cloudNewPassword').value='';$('cloudConfirmPassword').value='';settingPassword=false;await signedIn(authMode==='create'?'Your account is ready. Nothing has been uploaded.':'Password saved. You are signed in.');
+ $('cloudNewPassword').value='';$('cloudConfirmPassword').value='';settingPassword=false;await signedIn(authMode==='create'?'Your account is ready.':'Password saved. You are signed in.');
 });};
 $('cloudCancelPassword').onclick=()=>run(async()=>{const {error}=await client.auth.signOut({scope:'local'});if(error)throw error;user=null;settingPassword=false;pendingEmail='';$('cloudNewPassword').value='';$('cloudConfirmPassword').value='';status.textContent='Password setup cancelled. Verify a new code to try again.';});
 $('cloudSignOut').onclick = () => run(async () => {
+  await window.TruckloadWorkspace?.close();
   const { error } = await client.auth.signOut({ scope: 'local' });
   if (error) throw error;
   storeReady=false; $('nativePlans').replaceChildren(); $('nativeSubscriptionStatus').textContent='';
   accountProfile=null;profileLoaded=false;fillProfile(null);$('profileAddressDetails').open=false;$('profileDetails').open=false;
-  user = null; revision = null; settingPassword = false; pendingEmail='';authMode=isNative?'email':'signin';emailExpanded=false;$('cloudEmail').value='';$('cloudCode').value=''; $('cloudSupportUpdates').replaceChildren(); $('cloudRequests').replaceChildren(); $('cloudConsent').checked = false;
-  status.textContent = 'Signed out. Local trips and documents remain on this device. Use your own device.';
+  user = null; revision = null; settingPassword = false; pendingEmail='';authMode='email';emailExpanded=false;$('cloudEmail').value='';$('cloudCode').value=''; $('cloudSupportUpdates').replaceChildren(); $('cloudRequests').replaceChildren(); $('cloudConsent').checked = false;
+  status.textContent = 'Signed out.';
+  if(window.TruckloadWorkspace){window.TruckloadWorkspace.showGate();location.reload();}
 });
 $('cloudRefresh').onclick = () => run(async () => { await currentUser(); await refreshBackup(); status.textContent = 'Cloud backup status refreshed.'; });
 $('cloudSave').onclick = () => run(async () => {
   const account = await currentUser();
   if (!$('cloudConsent').checked) throw Error('Confirm the backup contents and destination first.');
+  if(window.TruckloadWorkspace)throw Error('Automatic sync is active. Use the sync status above.');
   core.assertOwner(localStorage, account.id);
   if (revision === null) throw Error('Refresh cloud backup status before saving.');
   const payload = core.capture(localStorage);
@@ -240,6 +256,7 @@ $('cloudSave').onclick = () => run(async () => {
 });
 $('cloudDownload').onclick = () => run(async () => { download(await getBackup()); status.textContent = 'Download prepared. Check Files/Downloads and keep it secure.'; });
 $('cloudRestore').onclick = () => run(async () => {
+  if(window.TruckloadWorkspace)throw Error('Existing backups are imported on first secure sign-in. Contact support to reconcile other records.');
   const payload = await getBackup();
   if (!confirm('Restore this cloud backup onto this device? This is available only when local records are empty. Documents are not restored.')) return;
   core.restoreEmpty(localStorage, payload, user.id);
@@ -280,6 +297,15 @@ $('nativeAppleSignIn').onclick = () => run(async () => {
   user=data.user; settingPassword=false;
   native.haptic('success'); await signedIn();
 });
+for(const provider of ['apple','google']){
+ const button=$('webOAuth'+provider);
+ if(button)button.onclick=()=>run(async()=>{
+  if(isNative||external[provider]!==true)return;
+  const {data,error}=await client.auth.signInWithOAuth({provider,options:{redirectTo:location.origin+location.pathname,skipBrowserRedirect:true}});
+  if(error||!data?.url)throw Error('This sign-in method is unavailable. Continue with email.');
+  location.assign(data.url);
+ });
+}
 const storeStatus = $('nativeSubscriptionStatus');
 async function storeRequest(action, fields = {}) {
   const account = await currentUser();
@@ -343,7 +369,7 @@ async function refreshStore() {
 $('nativeRestore').onclick=()=>run(async()=>{if(!subscriptionEnabled||!user)return;await storeRequest('status');await reconcileStore(true);await refreshStore();});
 $('nativeManage').onclick=()=>run(async()=>{if(!subscriptionEnabled||!user)return;await native.manage();await refreshStore();});
 render();
-if (secureSession) await run(async()=>{
+if (configured) await run(async()=>{
   const {data,error}=await client.auth.getSession();
   if(error || !data.session) return;
   const verified=await client.auth.getUser();
@@ -355,6 +381,8 @@ document.addEventListener('visibilitychange',()=>{if(!document.hidden && subscri
 if(subscriptionEnabled && native.onSubscriptionUpdated) {
   void native.onSubscriptionUpdated(()=>{if(user && !busy)void run(refreshStore);}).catch(()=>{});
 }
-if (!configured) status.textContent = 'Cloud sign-in is being configured. Your local calculator and data remain available.';
+if (!configured) status.textContent = 'Secure sign-in is temporarily unavailable. Try again shortly.';
+if(client&&window.TruckloadWorkspace){client.auth.onAuthStateChange((event,session)=>{if(user&&(!session||session.user?.id!==user.id)){window.TruckloadWorkspace.showGate();setTimeout(()=>location.reload(),0);}});}
 
-})().catch(()=>{const status=document.getElementById("cloudStatus");if(status)status.textContent="Account service is unavailable. Your local trips are still available.";});
+})().catch(()=>{const status=document.getElementById("cloudStatus");if(status)status.textContent="Account service is unavailable. Refresh to retry.";});
+

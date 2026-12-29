@@ -797,3 +797,15 @@ html[data-theme="dark"] .recent-header .text-button{color:#ffca68}
 .document-viewer-body{background:#e5e8ef;border-radius:8px;overflow:auto;min-height:60px}
 .document-viewer-body canvas,.document-viewer-body img{display:block;width:100%;height:auto;max-width:100%;margin:0 auto}
 .document-viewer [hidden]{display:none!important}
+
+/* Sign-in is the only workspace visible before authenticated hydration. */
+body.account-required .layout{display:block;max-width:560px;margin:0 auto;}
+body.account-required .layout>aside,body.account-required #account>.card:not(#cloudAccount):not(.account-notice),body.account-required #account>details,body.account-required #account>h1{display:none!important}
+body.account-required #account{display:block!important}
+body.account-required .page:not(#account){display:none!important}
+body.account-required main{padding:20px 16px 40px}
+body.account-required #cloudAccount{margin:0 auto;}
+#webSocial{display:grid;grid-template-columns:1fr;gap:10px;margin:12px 0}
+body:not(.account-required) #workspaceStatus{font-weight:600}
+
+#webSocial[hidden]{display:none!important}
