@@ -11,8 +11,42 @@ Deno.serve(async(req:Request)=>{
   const {data:{user},error}=await db.auth.getUser(token);
   // Trusted Auth response, never client metadata. Email changes require confirmation.
   if(error||!user||user.is_anonymous||!user.email_confirmed_at||(user.banned_until&&Date.parse(user.banned_until)>Date.now()))return reply(401,{error:'Sign in again'});
-  if(user.email?.toLowerCase()!=='truckload464@gmail.com')return reply(403,{error:'Administrator access required'});
+  const email=user.email?.toLowerCase()||'',owner=email==='truckload464@gmail.com';
+  const scopes=['analytics','customer_records','documents','support_read','support_reply'];
+  let permissions:string[]=owner?[...scopes,'owner']:[];
+  if(!owner){
+   const membership=await db.from('admin_team_members').select('role,permissions').eq('user_id',user.id).eq('email',email).maybeSingle();
+   if(membership.error||!membership.data)return reply(403,{error:'Administrator access required'});
+   permissions=Array.isArray(membership.data.permissions)?membership.data.permissions.filter((p:string)=>scopes.includes(p)):[];
+   if(!permissions.length)return reply(403,{error:'Administrator access required'});
+  }
+  const allowed=(scope:string)=>owner||permissions.includes(scope);
   const body=await req.json();
+  if(!body||typeof body.action!=='string')return reply(400,{error:'Invalid action'});
+  if(body.action==='access')return reply(200,{owner,permissions,email});
+  const required:Record<string,string>={metrics:'analytics',overview:'customer_records',customer_workspace:'customer_records',customer_documents:'documents',customer_document:'documents',support:'support_read',activity:'owner',list:'owner',manage_customer:'owner',team_list:'owner',team_save:'owner',team_revoke:'owner'};
+  const scope=body.action==='review'?(body.kind==='support'?'support_reply':'owner'):(Object.hasOwn(required,body.action)?required[body.action]:undefined);
+  if(!scope)return reply(400,{error:'Unknown action'});
+  if(!allowed(scope)||(scope==='documents'&&!allowed('customer_records'))||(scope==='support_reply'&&!allowed('support_read')))return reply(403,{error:'Permission denied'});
+  if(body.action==='team_list'){
+   const {data,error}=await db.from('admin_team_members').select('user_id,email,role,permissions,updated_at').order('email');
+   return error?reply(503,{error:'Team unavailable'}):reply(200,{members:data||[]});
+  }
+  if(body.action==='team_save'||body.action==='team_revoke'){
+   const target=typeof body.email==='string'?body.email.trim().toLowerCase():'',reason=typeof body.reason==='string'?body.reason.trim():'';
+   const presets:Record<string,string[]>={analyst:['analytics'],support:['support_read','support_reply'],records_reviewer:['customer_records'],document_reviewer:['customer_records','documents'],operations:scopes};
+   const role=typeof body.role==='string'?body.role:'custom',provided=body.permissions;
+   if(!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(target)||target.length>254||target===email||reason.length<10||reason.length>500||/[\x00-\x1f\x7f]/.test(reason))return reply(400,{error:'Check email and reason'});
+   const grant=body.action==='team_save';let selected:string[]=[];
+   if(grant){
+    if(role==='custom'){if(!Array.isArray(provided)||provided.length<1||provided.length>5||provided.some((p:unknown)=>typeof p!=='string'||!scopes.includes(p)))return reply(400,{error:'Check permissions'});selected=[...new Set(provided)] as string[];}
+    else if(Object.hasOwn(presets,role))selected=presets[role];else return reply(400,{error:'Invalid role'});
+    if((selected.includes('documents')&&!selected.includes('customer_records'))||(selected.includes('support_reply')&&!selected.includes('support_read')))return reply(400,{error:'Select required read permissions'});
+   }
+   const {data,error}=await db.rpc('admin_team_change',{p_actor:user.id,p_email:target,p_action:grant?'save':'revoke',p_role:role,p_permissions:selected,p_reason:reason});
+   if(error)return reply(503,{error:'Could not update team'});
+   return data?reply(200,{saved:true}):reply(409,{error:'Use an existing verified Truckload account, or refresh the team list.'});
+  }
   if(['customer_workspace','customer_documents','customer_document'].includes(body.action)){
    const id=body.id;
    const paged=body.action==='customer_documents'||body.documentOffset!==undefined;
@@ -32,6 +66,7 @@ Deno.serve(async(req:Request)=>{
     return signed.error?reply(503,{error:'Document unavailable'}):reply(200,{url:signed.data.signedUrl});
    }
    const pageSize=paged?25:100;
+   const docsPromise=allowed('documents')?(()=>{
    let docsQuery=db.from('driver_documents').select('id,metadata,updated_at',{count:'exact'}).eq('user_id',id).eq('deleted',false);
    if(paged&&documentSearch.trim()){
     // PostgREST handles URL encoding; treat SQL LIKE wildcard characters literally.
@@ -41,13 +76,14 @@ Deno.serve(async(req:Request)=>{
    if(paged&&documentKind==='receipt')docsQuery=docsQuery.eq('metadata->>kind','receipt');
    if(paged&&documentKind==='ratecon')docsQuery=docsQuery.or('metadata->>kind.is.null,metadata->>kind.neq.receipt');
    docsQuery=docsQuery.order('updated_at',{ascending:false}).order('id',{ascending:true});
-   const docsPromise=paged?docsQuery.range(documentOffset,documentOffset+pageSize-1):docsQuery.limit(pageSize);
+   return paged?docsQuery.range(documentOffset,documentOffset+pageSize-1):docsQuery.limit(pageSize);
+   })():Promise.resolve({data:[],count:0,error:null});
    const [records,docs]=await Promise.all([
     body.action==='customer_documents'?Promise.resolve({data:[],error:null}):db.from('driver_sync_records').select('record_key,value,updated_at').eq('user_id',id),
     docsPromise
    ]);
    if(records.error||docs.error)return reply(503,{error:'Workspace unavailable'});
-   return reply(200,{records:records.data,documents:docs.data.map(d=>({id:d.id,name:d.metadata?.name||'Document',type:d.metadata?.type,kind:d.metadata?.kind==='receipt'?'receipt':'ratecon',size:d.metadata?.size,created_at:d.metadata?.createdAt,updated_at:d.updated_at,vendor:d.metadata?.fields?.vendor,loadNumber:d.metadata?.fields?.loadNumber,state:d.metadata?.receiptState||d.metadata?.readStatus})),documentCount:docs.count,documentOffset:paged?documentOffset:0,pageSize});
+   return reply(200,{records:records.data,documents:docs.data.map(d=>({id:d.id,name:d.metadata?.name||'Document',type:d.metadata?.type,kind:d.metadata?.kind==='receipt'?'receipt':'ratecon',size:d.metadata?.size,created_at:d.metadata?.createdAt,updated_at:d.updated_at,vendor:d.metadata?.fields?.vendor,loadNumber:d.metadata?.fields?.loadNumber,state:d.metadata?.receiptState||d.metadata?.readStatus})),documentsAllowed:allowed('documents'),documentCount:docs.count,documentOffset:paged?documentOffset:0,pageSize});
   }
   if(body.action==='manage_customer'){
    const {id,operation,reason}=body;
@@ -86,7 +122,7 @@ Deno.serve(async(req:Request)=>{
   }
   if(body.action==='review'){
    const kind=body.kind||'removal',owner=body.owner||'',internal=body.internal||'';
-   if(!['removal','support'].includes(kind)||!['received','in_review','closed'].includes(body.status)||typeof body.note!=='string'||body.note.trim().length<10||body.note.length>2000||typeof owner!=='string'||!['','truckload464@gmail.com'].includes(owner)||typeof internal!=='string'||internal.length>4000||!Number.isSafeInteger(body.revision)||!/^[-0-9a-f]{36}$/i.test(body.id))return reply(400,{error:'Check the review fields.'});
+   if(!['removal','support'].includes(kind)||!['received','in_review','closed'].includes(body.status)||typeof body.note!=='string'||body.note.trim().length<10||body.note.length>2000||typeof owner!=='string'||!['','truckload464@gmail.com',email].includes(owner)||typeof internal!=='string'||internal.length>4000||!Number.isSafeInteger(body.revision)||!/^[-0-9a-f]{36}$/i.test(body.id))return reply(400,{error:'Check the review fields.'});
    const {data,error:err}=await db.rpc('review_operation',{p_actor:user.id,p_kind:kind,p_id:body.id,p_revision:body.revision,p_status:body.status,p_note:body.note.trim(),p_owner:owner,p_internal:internal});
    if(err)return reply(503,{error:'Review could not be saved'});
    if(!data)return reply(409,{error:'Request changed. Refresh before saving.'});
@@ -99,7 +135,9 @@ Deno.serve(async(req:Request)=>{
   }
   if(body.action==='overview'){
    const {data,error:err}=await db.rpc('admin_overview',{p_search:typeof body.search==='string'?body.search.slice(0,254):'',p_offset:offset});
-   return err?reply(503,{error:'Overview unavailable'}):reply(200,data);
+   if(err)return reply(503,{error:'Overview unavailable'});
+   if(!owner){delete data.pendingRequests;if(!allowed('support_read')){delete data.pendingSupport;if(data.health)delete data.health.supportEmailFailures;}}
+   return reply(200,data);
   }
   if(body.action==='support'||body.action==='activity'){
    const table=body.action==='support'?'support_messages':'admin_activity';

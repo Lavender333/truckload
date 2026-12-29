@@ -3,7 +3,7 @@ test('customer actions require a reason and confirmation; send only intended cha
  const text=fs.readFileSync('src/admin.js','utf8'),source=text.slice(text.indexOf('function customerRow('),text.indexOf('async function overview()'));
  function node(tag,text=''){return {tag,textContent:text,children:[],value:'',append(...items){this.children.push(...items)},addEventListener(){}}}
  const calls=[],status={};let confirmed=true;
- const ctx={node,document:{createElement:node},addressDetails:()=>node('p','Address'),field:(title,input)=>{const n=node('label',title);n.append(input);return n},date:()=>'',run:f=>f(),confirm:()=>confirmed,call:async body=>calls.push(body),overview:async()=>{},activity:async()=>{},$:()=>status};
+ const ctx={can:()=>true,node,document:{createElement:node},addressDetails:()=>node('p','Address'),field:(title,input)=>{const n=node('label',title);n.append(input);return n},date:()=>'',run:f=>f(),confirm:()=>confirmed,call:async body=>calls.push(body),overview:async()=>{},activity:async()=>{},$:()=>status};
  vm.createContext(ctx);vm.runInContext(source,ctx);
  const traverse=(n)=>[n,...n.children.flatMap(traverse)];
  const row=ctx.customerRow({id:'customer',email:'driver@example.test',status:'active',disabled:false,first_name:'Sample'});
