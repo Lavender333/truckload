@@ -92,7 +92,7 @@ function suggestSettlement(text){
  return result;
 }
 
-function suggest(raw){
+function suggestSingle(raw){
  const text=String(raw).replace(/\u00a0/g,' ').replace(/[–—]/g,'-');
  if(/\b(?:owner[ -]?operator\s+settlement|settlement\s+summary|settlement\s+statement)\b/i.test(text))return suggestSettlement(text);
  // Split common inline labels without treating arbitrary numbers as rates.
@@ -127,11 +127,38 @@ function suggest(raw){
  if(/\b(?:km|kilomet(?:er|re)s)\b/i.test(text)){result.miles='';result.warnings.push('Possible kilometres found. Enter distance in miles.');}
  return result;
 }
+// Combined rate-confirmation PDFs can have separate loads on one or many pages.
+function suggest(raw){
+ const text=String(raw);
+ if(/\b(?:owner[ -]?operator\s+settlement|settlement\s+summary|settlement\s+statement)\b/i.test(text))return suggestSettlement(text);
+ const marker=/^\s*(?:load\s*(?:number|no\.?|#|id)|load confirmation(?:\s*(?:number|no\.?|#))?|order(?:\s+order)?\s*(?:number|no\.?|#)?)\s*[:#-]?\s*((?=[A-Z0-9_-]*\d)[A-Z0-9][A-Z0-9_-]{1,59})(?=\s*$|\s{2,}|\s+Commodity:)/i;
+ const sections=[];let current=null,preamble=[];
+ function start(id){if(current?.id===id)return;current={id,lines:preamble};preamble=[];sections.push(current);}
+ for(const page of text.split('\f')){
+  const lines=page.split(/\r?\n/),markers=lines.map((line,i)=>({i,id:line.match(marker)?.[1]})).filter(m=>m.id);
+  // A new load at the beginning of a page owns the page header too.
+  if(markers.length&&markers[0].i<8&&markers[0].id!==current?.id)start(markers[0].id);
+  for(const line of lines){const id=line.match(marker)?.[1];if(id)start(id);if(current)current.lines.push(line);else preamble.push(line);}
+ }
+ const distinct=new Set(sections.map(s=>s.id.toUpperCase()));
+ if(distinct.size<2)return suggestSingle(text);
+ const byId=new Map(),conflicts=new Set(),warnings=[];let incomplete=0;
+ for(const section of sections){
+  const f=suggestSingle(section.lines.join('\n'));if(f.loadNumber&&f.loadNumber.toUpperCase()!==section.id.toUpperCase()){incomplete++;continue;}
+  f.loadNumber=section.id;
+  if(!importableLoads(f).length){incomplete++;continue;}
+  const key=section.id.toUpperCase(),old=byId.get(key);
+  if(old&&(routeKey(old.origin)!==routeKey(f.origin)||routeKey(old.destination)!==routeKey(f.destination)||old.pay!==f.pay||old.miles&&f.miles&&old.miles!==f.miles)){conflicts.add(key);byId.delete(key);}
+  else if(!conflicts.has(key)&&(!old||!old.miles&&f.miles))byId.set(key,f);
+ }
+ if(incomplete||conflicts.size)warnings.push('Some individual rate confirmations could not be verified. Review the original for missing or conflicting loads.');
+ return {documentKind:'multi-ratecon',origin:'',destination:'',pay:'',miles:'',loadNumber:'',loads:[...byId.values()],warnings};
+}
 function detectType(bytes){const a=Array.from(bytes.slice(0,12)),str=String.fromCharCode(...a);if(str.startsWith('%PDF-'))return'application/pdf';if(a[0]===255&&a[1]===216&&a[2]===255)return'image/jpeg';if(a.slice(0,8).join(',')==='137,80,78,71,13,10,26,10')return'image/png';if(str.startsWith('RIFF')&&str.slice(8,12)==='WEBP')return'image/webp';return null;}
 
 // Only import unambiguous routes with a positive gross rate. Missing mileage remains unknown.
 function importableLoads(fields){
- const list=fields.documentKind==='settlement'?fields.loads||[]:[fields];
+ const list=Array.isArray(fields.loads)?fields.loads:[fields];
  return list.filter(f=>typeof f.origin==='string'&&f.origin.trim()&&typeof f.destination==='string'&&f.destination.trim()&&Number.isFinite(f.pay)&&f.pay>0&&!((f.warnings||fields.warnings||[]).some(w=>/multiple.*(?:stop|location)|incomplete.*stop/i.test(w))));
 }
 const routeKey=v=>String(v||'').toUpperCase().replace(/\s+\d{5}(?:-\d{4})?$/,'').replace(/[^A-Z0-9]/g,'');

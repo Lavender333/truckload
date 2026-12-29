@@ -36,7 +36,7 @@ export async function readDocument(bytes,type,options={}){
     }finally{page.cleanup();}
    }
   }else{ocrPages=1;onProgress('Scanning your photo…');const image=options.imageInput||new Blob([bytes],{type});pageTexts.push(await recognize(image));}
-  check();return{text:pageTexts.join('\n'),pagesRead:pageTexts.length,ocrPages,note:[...new Set(notes)].join(' ')};
+  check();return{text:pageTexts.join('\n\f\n'),pagesRead:pageTexts.length,ocrPages,note:[...new Set(notes)].join(' ')};
  }catch(e){if(e.name==='PasswordException')throw Error('This PDF is password-protected. Upload an unlocked copy or enter details manually.');throw e;}
  finally{closed=true;if(worker)await worker.terminate().catch(()=>{});if(loadingTask)await loadingTask.destroy().catch(()=>{});}
 }
