@@ -5,49 +5,50 @@ const emailRoles:Record<string,string>={analyst:'Analytics Analyst',support:'Sup
 const adminUrl='https://lavender333.github.io/truckload/dist/admin.html',driverUrl='https://lavender333.github.io/truckload/dist/';
 const emailReady=()=>!!(Deno.env.get('RESEND_API_KEY')&&Deno.env.get('TRUCKLOAD_EMAIL_FROM'));
 const htmlEscape=(x:string)=>x.replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]||c));
-async function sendMail(to:string,subject:string,heading:string,paragraph:string,url:string,button:string,key:string):Promise<string>{
- if(!emailReady())return 'not_configured';
- if(typeof to!=='string'||to.length>254||!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(to))return 'failed';
- const text=heading+'\n\n'+paragraph+'\n\n'+button+': '+url+'\n\nTruckload';
- const html='<div style="background:#f3f5f8;padding:24px;font-family:Arial,sans-serif"><div style="max-width:540px;margin:auto;background:#fff;border:1px solid #dfe5eb;border-radius:14px;overflow:hidden"><div style="background:#162634;color:#fff;padding:24px;font-size:24px;font-weight:bold">Truckload</div><div style="padding:28px;color:#172536"><h1 style="font-size:24px;margin:0 0 16px">'+htmlEscape(heading)+'</h1><p style="line-height:1.65;white-space:pre-wrap">'+htmlEscape(paragraph)+'</p><a href="'+htmlEscape(url)+'" style="display:inline-block;background:#f8b940;color:#172536;padding:14px 20px;border-radius:8px;font-weight:bold;text-decoration:none">'+button+'</a><p style="font-size:13px;color:#596b7a;margin-top:24px">Truckload · Know before you go.</p></div></div></div>';
- try{const response=await fetch('https://api.resend.com/emails',{method:'POST',signal:AbortSignal.timeout(8000),headers:{Authorization:'Bearer '+Deno.env.get('RESEND_API_KEY'),'Content-Type':'application/json','Idempotency-Key':key},body:JSON.stringify({from:Deno.env.get('TRUCKLOAD_EMAIL_FROM'),to:[to],subject,text,html,reply_to:'truckload464@gmail.com'})});return response.ok?'accepted':'failed';}catch{return 'failed';}
+// A provider receipt records acceptance; only signed delivery events confirm delivery.
+async function sendMail(to:string,subject:string,heading:string,paragraph:string,url:string,button:string,key:string,attempt?:string):Promise<{status:string,id:string|null}>{
+ if(!emailReady())return {status:'not_configured',id:null};
+ if(typeof to!=='string'||to.length>254||!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(to))return {status:'failed',id:null};
+ const text=heading+'\n\n'+paragraph+'\n\n'+button+': '+url+'\n\nTruckload · Know before you go.';
+ const html='<div style="display:none;max-height:0;overflow:hidden;opacity:0">'+htmlEscape(subject)+'</div><table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#f1f4f7;font-family:Arial,sans-serif;color:#172536"><tr><td align="center" style="padding:28px 12px"><table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width:560px;background:#fff;border:1px solid #dbe2e9;border-radius:16px;overflow:hidden"><tr><td style="background:#142635;padding:25px 28px;border-bottom:4px solid #f8b940;color:white"><table role="presentation" cellpadding="0" cellspacing="0"><tr><td style="background:#f8b940;color:#142635;border-radius:10px;padding:10px 13px;font-size:22px;font-weight:bold">◆</td><td style="padding-left:13px;font-size:26px;font-weight:bold">Truckload<br><span style="font-size:12px;font-weight:normal;color:#c6d0dc">Know before you go.</span></td></tr></table></td></tr><tr><td style="padding:30px 28px"><h1 style="font-size:26px;line-height:1.2;margin:0 0 18px;color:#142635">'+htmlEscape(heading)+'</h1><p style="font-size:16px;line-height:1.7;white-space:pre-wrap;margin:0 0 25px">'+htmlEscape(paragraph)+'</p><table role="presentation" cellpadding="0" cellspacing="0"><tr><td style="background:#f8b940;border-radius:9px"><a href="'+htmlEscape(url)+'" style="display:inline-block;color:#142635;padding:15px 24px;font-weight:bold;text-decoration:none;font-size:16px">'+htmlEscape(button)+'</a></td></tr></table><p style="font-size:13px;color:#596b7a;margin:24px 0 0;line-height:1.6">Need help? Reply to this email to contact Truckload.</p></td></tr><tr><td style="background:#f7f9fb;border-top:1px solid #e1e6ed;padding:18px 28px;font-size:12px;color:#596b7a;line-height:1.6">Truckload · Know before you go.</td></tr></table></td></tr></table>';
+ try{const response=await fetch('https://api.resend.com/emails',{method:'POST',signal:AbortSignal.timeout(8000),headers:{Authorization:'Bearer '+Deno.env.get('RESEND_API_KEY'),'Content-Type':'application/json','Idempotency-Key':key},body:JSON.stringify({from:Deno.env.get('TRUCKLOAD_EMAIL_FROM'),to:[to],subject,text,html,reply_to:'truckload464@gmail.com',...(attempt?{tags:[{name:'truckload_welcome_attempt',value:attempt}]}:{})})});if(!response.ok)return {status:'failed',id:null};const result=await response.json().catch(()=>({}));return {status:'accepted',id:typeof result.id==='string'?result.id:null};}catch{return {status:'failed',id:null};}
 }
-async function welcome(db:any,target:string){
- const member=await db.from('admin_team_members').select('user_id,email,role,updated_at,welcome_delivery').eq('email',target).maybeSingle();
- if(member.error||!member.data)return 'failed';
- const m=member.data;
- const verified=await db.auth.admin.getUserById(m.user_id);
- if(verified.error||!verified.data?.user?.email_confirmed_at||verified.data.user.email?.toLowerCase()!==m.email||verified.data.user.is_anonymous||(verified.data.user.banned_until&&Date.parse(verified.data.user.banned_until)>Date.now()))return 'failed';
- if(m.welcome_delivery==='accepted')return 'accepted';
- const delivery=await sendMail(m.email,'Welcome to the Truckload team','Welcome to Truckload!','You have been granted '+(emailRoles[m.role]||'staff')+' access to the Truckload administration dashboard. Use your existing Truckload account email and request a one-time sign-in code from the admin dashboard. You do not need to register again. Your existing driver account and saved records stay unchanged. You will see only the sections assigned to your staff role. Please keep customer records confidential. We are glad to have you on the team!',adminUrl,'Open admin dashboard','truckload-staff-'+m.user_id+'-'+m.updated_at);
- await db.from('admin_team_members').update({welcome_delivery:delivery,welcome_sent_at:delivery==='accepted'?new Date().toISOString():null}).eq('user_id',m.user_id).eq('email',m.email).eq('updated_at',m.updated_at);
- return delivery;
-}
-async function invite(db:any,target:string){
- const {data:m,error}=await db.from('admin_pending_invites').select('id,email,role,user_id,welcome_delivery').eq('email',target).maybeSingle();
- if(error||!m)return 'failed';
- if(m.welcome_delivery==='accepted')return 'accepted';
- let delivery='failed',identity=m.user_id||null;
+async function staffWelcome(db:any,target:string,resend=false){
+ const started=await db.rpc('admin_welcome_begin',{p_email:target,p_resend:resend});
+ if(started.error||!started.data)return {delivery:'failed'};
+ const m=started.data;
+ if(!m.attempt_id)return m;
+ const attempt=m.attempt_id,provider=emailReady()?'resend':'auth';
+ let delivery='failed',providerId=null,identity=m.user_id||null;
  try{
-  if(emailReady()){
-   const {data,error}=await db.auth.admin.generateLink({type:'invite',email:m.email,options:{redirectTo:adminUrl}});
-   if(!error&&data?.user?.id&&data.user.email?.toLowerCase()===m.email){
-    identity=data.user.id;
-    // Only use a verification link from our configured Supabase Auth origin.
-    const url=new URL(data.properties.action_link);
-    if(url.protocol==='https:'&&url.origin===new URL(Deno.env.get('SUPABASE_URL')!).origin){
-     delivery=await sendMail(m.email,'Welcome to the Truckload team','Welcome to Truckload!','You have been invited as a '+(emailRoles[m.role]||'staff member')+'. Accept the invitation to verify your email and open your assigned admin dashboard. No driver account or password is required. Please keep customer information confidential.',url.href,'Accept invitation','truckload-invite-'+m.id);
-    }
+  if(!m.pending){
+   const verified=await db.auth.admin.getUserById(m.user_id);
+   if(!verified.error&&verified.data?.user?.email_confirmed_at&&verified.data.user.email?.toLowerCase()===m.email&&!verified.data.user.is_anonymous&&!(verified.data.user.banned_until&&Date.parse(verified.data.user.banned_until)>Date.now())){
+    const result=await sendMail(m.email,'Welcome to the Truckload team','Welcome to Truckload!','Your assigned role: '+(emailRoles[m.role]||'Staff')+'.\n\nYou can use your existing Truckload account email and request a one-time sign-in code from the admin dashboard. You do not need to register again. Your saved trips and expenses stay unchanged.\n\nYour access is limited to the sections assigned to you. Please keep customer information confidential. We are glad to have you on the team!',adminUrl,'Open admin dashboard','truckload-welcome-'+attempt,attempt);
+    delivery=result.status;providerId=result.id;
    }
   }else{
-   // Auth sends its existing invitation email, including the verification link.
-   const {data,error}=await db.auth.admin.inviteUserByEmail(m.email,{redirectTo:adminUrl,data:{truckload_invited:true,staff_role:emailRoles[m.role]||'Staff'}});
-   if(!error&&data?.user?.id&&data.user.email?.toLowerCase()===m.email){identity=data.user.id;delivery='accepted';}
+   if(emailReady()){
+    // A new invitation creates the Auth identity. A resend to an existing identity generates a fresh sign-in link.
+    const {data,error}=await db.auth.admin.generateLink({type:identity?'magiclink':'invite',email:m.email,options:{redirectTo:adminUrl}});
+    if(!error&&data?.user?.id&&data.user.email?.toLowerCase()===m.email&&(!identity||identity===data.user.id)){
+     identity=data.user.id;
+     const url=new URL(data.properties.action_link);
+     if(url.protocol==='https:'&&url.origin===new URL(Deno.env.get('SUPABASE_URL')!).origin){
+      const result=await sendMail(m.email,'Welcome to the Truckload team','Welcome to Truckload!','Your assigned role: '+(emailRoles[m.role]||'Staff')+'.\n\nAccept the invitation to verify your email and open your assigned admin dashboard. No driver account or password is required.\n\nYour access is limited to your assigned role. Please keep customer information confidential.',url.href,'Accept invitation','truckload-welcome-'+attempt,attempt);
+      delivery=result.status;providerId=result.id;
+     }
+    }
+   }else{
+    const {data,error}=await db.auth.admin.inviteUserByEmail(m.email,{redirectTo:adminUrl,data:{truckload_invited:true,staff_role:emailRoles[m.role]||'Staff'}});
+    if(!error&&data?.user?.id&&data.user.email?.toLowerCase()===m.email&&(!identity||identity===data.user.id)){identity=data.user.id;delivery='accepted';}
+   }
+   const recorded=await db.rpc('admin_invite_delivery',{p_email:m.email,p_invite:m.id,p_user:identity,p_delivery:delivery});
+   if(recorded.error)delivery='failed';
   }
- }catch{}
- const recorded=await db.rpc('admin_invite_delivery',{p_email:m.email,p_invite:m.id,p_user:identity,p_delivery:delivery});
- // A concurrent revoke/accept may remove the pending invitation. Never recreate it.
- return recorded.error?'failed':delivery;
+ }catch{delivery='failed';}
+ const saved=await db.rpc('admin_welcome_finish',{p_attempt:attempt,p_status:delivery,p_provider:provider,p_provider_id:providerId});
+ return {delivery:saved.error?'failed':saved.data||delivery};
 }
 Deno.serve(async(req:Request)=>{
  if(req.method==='OPTIONS')return new Response('ok',{headers});
@@ -78,11 +79,15 @@ Deno.serve(async(req:Request)=>{
   if(!scope)return reply(400,{error:'Unknown action'});
   if(!allowed(scope)||(scope==='documents'&&!allowed('customer_records'))||(scope==='support_reply'&&!allowed('support_read')))return reply(403,{error:'Permission denied'});
   if(body.action==='team_list'){
-   const [members,pending]=await Promise.all([db.from('admin_team_members').select('user_id,email,role,permissions,updated_at,welcome_delivery,welcome_sent_at').order('email'),db.from('admin_pending_invites').select('id,email,role,permissions,updated_at,welcome_delivery,welcome_sent_at,user_id').order('email')]);
-   if(members.error||pending.error)return reply(503,{error:'Team unavailable'});
-   return reply(200,{members:[...(members.data||[]).map(m=>({...m,pending:false})),...(pending.data||[]).map(m=>({...m,pending:true}))]});
+   const {data,error}=await db.rpc('admin_team_delivery_list');
+   if(error)return reply(503,{error:'Team unavailable'});
+   return reply(200,{members:data||[],trackingConfigured:!!Deno.env.get('RESEND_WEBHOOK_SECRET')});
   }
-  if(body.action==='team_notify'){const target=typeof body.email==='string'?body.email.trim().toLowerCase():'';if(!target||target.length>254)return reply(400,{error:'Invalid email'});const pending=await db.from('admin_pending_invites').select('id').eq('email',target).maybeSingle();if(pending.error)return reply(503,{error:'Invitation unavailable'});return reply(200,{delivery:pending.data?await invite(db,target):await welcome(db,target)});}
+  if(body.action==='team_notify'){
+   const target=typeof body.email==='string'?body.email.trim().toLowerCase():'';
+   if(!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(target)||target.length>254)return reply(400,{error:'Invalid email'});
+   return reply(200,await staffWelcome(db,target,true));
+  }
   if(body.action==='team_save'||body.action==='team_revoke'){
    const target=typeof body.email==='string'?body.email.trim().toLowerCase():'',reason=typeof body.reason==='string'?body.reason.trim():'';
    const presets:Record<string,string[]>={analyst:['analytics'],support:['support_read','support_reply'],records_reviewer:['customer_records'],document_reviewer:['customer_records','documents'],operations:scopes};
@@ -97,10 +102,10 @@ Deno.serve(async(req:Request)=>{
    const {data,error}=await db.rpc('admin_team_prepare',{p_actor:user.id,p_email:target,p_action:grant?'save':'revoke',p_role:role,p_permissions:selected,p_reason:reason});
    if(error)return reply(503,{error:'Could not update team'});
    if(!data||data==='denied')return reply(409,{error:'Staff access could not be updated. Check the address or refresh the team list.'});
-   if(grant&&data==='pending')return reply(200,{saved:true,pending:true,delivery:await invite(db,target)});
+   if(grant&&data==='pending')return reply(200,{saved:true,pending:true,...(await staffWelcome(db,target))});
    // Welcome is automatic for every active staff grant, even for an existing driver.
    // The saved delivery state avoids duplicate welcome emails on role edits.
-   if(grant&&data==='active')return reply(200,{saved:true,delivery:await welcome(db,target)});
+   if(grant&&data==='active')return reply(200,{saved:true,...(await staffWelcome(db,target))});
    return reply(200,{saved:true});
   }
   if(['customer_workspace','customer_documents','customer_document'].includes(body.action)){
@@ -185,7 +190,7 @@ Deno.serve(async(req:Request)=>{
    if(kind==='support'&&body.notify===true){
     const updated=await db.from('support_messages').select('email,customer_update,revision').eq('id',body.id).eq('revision',body.revision+1).maybeSingle();
     if(updated.error||!updated.data)return reply(200,{saved:true,delivery:'failed'});
-    const row=updated.data,delivery=await sendMail(row.email,'Truckload support | Your message has a reply','A reply from Truckload support',row.customer_update,driverUrl,'Open Truckload','truckload-support-'+body.id+'-'+row.revision);
+    const row=updated.data,delivery=(await sendMail(row.email,'Truckload support | Your message has a reply','A reply from Truckload support',row.customer_update,driverUrl,'Open Truckload','truckload-support-'+body.id+'-'+row.revision)).status;
     await db.from('support_messages').update({reply_email_delivery:delivery,reply_email_at:delivery==='accepted'?new Date().toISOString():null}).eq('id',body.id).eq('revision',row.revision);
     return reply(200,{saved:true,delivery});
    }

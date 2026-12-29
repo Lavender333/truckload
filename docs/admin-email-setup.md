@@ -15,3 +15,32 @@ No real staff grants or support emails are needed for automated tests. Test reci
 - In Authentication > Email Templates > Invite user, use the subject `Welcome to the Truckload team` and the HTML in `supabase/templates/staff-invite.html` for the native Auth welcome email. Do not change the sign-in OTP template.
 - Auth's default sender has recipient and rate restrictions. Configure production custom SMTP (or a Send Email hook) in Authentication if not already configured. Resend for branded transactional messages is optional but configured with secure secrets as above. An accepted send is not evidence of delivery.
 - No staff data is added to driver statistics or customer storage for staff-only identities. Existing driver accounts granted a role continue to be drivers.
+
+## Delivery tracking and resends
+
+The Team page displays provider acceptance, sent, delivered, delayed, bounced,
+failed, suppressed and complained states, sent and delivered times, and the
+last account sign-in timestamp. It refreshes while open and has a Refresh
+delivery button. An owner can explicitly resend a welcome even after acceptance
+or delivery, with a 60-second cooldown. Suppressed or complained addresses are
+blocked. Each resend gets a distinct attempt ID, so late events for an older
+message cannot alter the current status.
+
+For real production delivery confirmation, in Resend > Webhooks create an endpoint:
+`https://wxaghlxbiglxaqnbtjky.supabase.co/functions/v1/admin-email-webhook`.
+Subscribe to `email.sent`, `email.delivered`, `email.delivery_delayed`,
+`email.bounced`, `email.failed`, `email.complained` and `email.suppressed`.
+Copy its signing secret directly into Supabase Edge Function Secrets as
+`RESEND_WEBHOOK_SECRET`. Never share it in chat, GitHub or client code.
+The endpoint verifies the provider signature and timestamp before writing
+only the tagged attempt's status. Unrelated mail is ignored. A sending-only
+Resend key is sufficient; no broad read permissions are required.
+
+Native Supabase Auth invitations have acceptance status only; they do not
+provide a Resend attempt ID or delivery webhook. The UI explicitly identifies
+this limitation. Earlier messages without a tracking ID cannot be confirmed
+retroactively; a new tracked resend can be confirmed when configured.
+
+Verify end to end using Resend's documented test addresses in an isolated
+provider test, then an owner-approved real recipient. No actual staff emails
+are sent in automated tests.

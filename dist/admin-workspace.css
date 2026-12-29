@@ -110,3 +110,11 @@ html,body.admin-app{width:100%;max-width:100%;margin:0;overflow-x:clip}
 .loading-spinner{display:block;flex:none;width:22px;height:22px;border:3px solid #607383;border-top-color:#f8b940;border-radius:50%;animation:truckload-admin-spin .8s linear infinite}
 @keyframes truckload-admin-spin{to{transform:rotate(360deg)}}
 @media(prefers-reduced-motion:reduce){.loading-spinner{animation:none;border-color:#f8b940;border-right-color:#607383}}
+.team-badges{display:flex;gap:8px;flex-wrap:wrap;margin:8px 0 12px}
+.team-dates{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;margin:14px 0}
+.team-dates div{display:flex;flex-direction:column;gap:3px;min-width:0}
+.team-dates small{color:#657585;font-size:12px}
+.team-dates strong{font-size:13px;overflow-wrap:anywhere}
+.team-delivery-notice{background:#fff6df;border:1px solid #f5d68c;color:#815410;border-radius:10px;padding:12px;font-size:13px}
+.pill.danger{background:#fce8e8;color:#9b2929}
+@media(max-width:400px){.team-dates{grid-template-columns:1fr}}

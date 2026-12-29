@@ -30,8 +30,36 @@ test('new staff are pending until verified; owner only, revocation, identity bin
  assert.equal(await prepare(owner,'revoked@example.test'),'pending');assert.equal(await prepare(owner,'revoked@example.test','revoke'),'revoked');
  await db.exec('reset role');await db.query('insert into auth.users(id,email,email_confirmed_at) values($1,$2,now())',[revoked,'revoked@example.test']);await db.exec('set role service_role');assert.equal(await accept(revoked,'revoked@example.test'),false);
  assert.equal(await prepare(owner,'driver@example.test'),'active');
- assert.equal(await one('select count(*)::int result from admin_staff_identities'),1);
+ // Real SQL: acceptance is not delivery; resends are distinct and old events cannot replace current status.
+ const begin=async(email,resend=false)=>one('select admin_welcome_begin($1,$2) result',[email,resend]);
+ const finish=async(id,status,providerId)=>one('select admin_welcome_finish($1,$2,$3,$4) result',[id,status,'resend',providerId]);
+ const event=async(id,email,providerId,status,at=new Date().toISOString())=>one('select admin_welcome_event($1,$2,$3,$4,$5) result',[id,email,providerId,status,at]);
+ const first=await begin('driver@example.test');assert.ok(first.attempt_id);assert.equal(await finish(first.attempt_id,'accepted','provider-1'),'accepted');
+ assert.equal((await begin('driver@example.test',true)).cooldown,true);assert.equal((await begin('driver@example.test')).skipped,true);
+ assert.equal(await event(first.attempt_id,'wrong@example.test','provider-1','delivered'),false);
+ assert.equal(await event(first.attempt_id,'driver@example.test','provider-other','delivered'),false);
+ assert.equal(await event(first.attempt_id,'driver@example.test','provider-1','delivered'),true);
+ const listing=()=>one('select admin_team_delivery_list() result');
+ assert.equal((await listing()).find(x=>x.email==='driver@example.test').welcome_delivery,'delivered');
+ await db.query("update admin_welcome_attempts set created_at=now()-interval '2 minutes' where id=$1",[first.attempt_id]);
+ const second=await begin('driver@example.test',true);assert.notEqual(second.attempt_id,first.attempt_id);
+ // A signed event may arrive before the send API response.
+ assert.equal(await event(second.attempt_id,'driver@example.test','provider-2','bounced'),true);
+ assert.equal(await finish(second.attempt_id,'accepted','provider-2'),'bounced');
+ assert.equal(await event(first.attempt_id,'driver@example.test','provider-1','delivered'),true);
+ assert.equal((await listing()).find(x=>x.email==='driver@example.test').welcome_delivery,'bounced');
+ assert.equal(await event(second.attempt_id,'driver@example.test','provider-2','sent'),true);
+ assert.equal((await listing()).find(x=>x.email==='driver@example.test').welcome_delivery,'bounced');
+ // Pending invite carries its latest tracking record into the active membership.
+ assert.equal(await prepare(owner,'pending@example.test'),'pending');
+ const pending=await begin('pending@example.test');assert.equal(pending.pending,true);
+ await db.exec('reset role');const pendingUser='55555555-5555-4555-8555-555555555555';await db.query('insert into auth.users(id,email,email_confirmed_at,last_sign_in_at) values($1,$2,now(),now())',[pendingUser,'pending@example.test']);await db.exec('set role service_role');
+ assert.equal(await accept(pendingUser,'pending@example.test'),true);
+ assert.equal(await event(pending.attempt_id,'pending@example.test','provider-3','delivered'),true);
+ const promoted=(await listing()).find(x=>x.email==='pending@example.test');assert.equal(promoted.pending,false);assert.equal(promoted.welcome_delivery,'delivered');assert.ok(promoted.last_sign_in_at);
+
+ assert.equal(await one('select count(*)::int result from admin_staff_identities'),2);
  await db.exec(`reset role;set role authenticated;select set_config('request.jwt.claim.sub','${staff}',false);`);
- await assert.rejects(db.query('select * from admin_pending_invites'),/permission denied/);await assert.rejects(prepare(owner,'fake@example.test'),/permission denied/);assert.equal(await one('select truckload_private.cloud_account_enabled() result'),false);
+ await assert.rejects(db.query('select * from admin_pending_invites'),/permission denied/);await assert.rejects(db.query('select * from admin_welcome_attempts'),/permission denied/);await assert.rejects(db.query('select admin_team_delivery_list()'),/permission denied/);await assert.rejects(prepare(owner,'fake@example.test'),/permission denied/);assert.equal(await one('select truckload_private.cloud_account_enabled() result'),false);
  }finally{await db.close();}
 });
