@@ -12,7 +12,7 @@ $('settingFields').insertAdjacentHTML('afterbegin','<label>Driver pay method<sel
 $('s_driverMode').value=profile.driverMode;
 function driverLabel(){const input=$('s_driver');input.parentElement.firstChild.textContent=$('s_driverMode').value==='percent'?'Driver pay (%)':'Driver pay ($/mile)';}
 $('s_driverMode').onchange=driverLabel;driverLabel();
-$('settingsForm').onsubmit=e=>{e.preventDefault();const p={...profile,driverMode:$('s_driverMode').value};fields.forEach(([id])=>p[id]=Number($('s_'+id).value));if(p.art+p.dispatch+p.factoring+(p.driverMode==='percent'?p.driver:0)>=100){toast('Combined deductions must be below 100%.');return}if(persist('sagi-profile',p)){profile=p;markFormSaved($('settingsForm'));$('settingsStatus').textContent='Saved on this device.';updateAssumptions();if(last)calculate()}};
+$('settingsForm').onsubmit=e=>{e.preventDefault();const p={...profile,driverMode:$('s_driverMode').value};fields.forEach(([id])=>p[id]=Number($('s_'+id).value));if(p.art+p.dispatch+p.factoring+(p.driverMode==='percent'?p.driver:0)>=100){toast('Combined deductions must be below 100%.');return}if(persist('sagi-profile',p)){profile=p;markFormSaved($('settingsForm'));$('settingsStatus').textContent='Saved on this device.';updateAssumptions();if(last)calculate();tab('account');toast('Truck settings saved.')}};
 const tripNumbers=['pay','miles','deadhead','days','price','tolls','scale','reefer','parking','defGallons','defCost','target'];
 const tripText=['origin','destination','loadNumber','pickupAt','deliveryAt','pickupAddress','deliveryAddress','broker','equipment','weight','notes'];
 function tripMath(t,p){return TripCore.estimate(t,p)}

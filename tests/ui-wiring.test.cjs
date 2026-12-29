@@ -141,3 +141,11 @@ let resetCount=0;nodes.tripForm.reset=()=>resetCount++;
 ctx.window.truckloadReading=true;nodes.newLoad.onclick();assert.equal(resetCount,0);
 ctx.window.truckloadReading=false;nodes.newLoad.onclick();assert.equal(resetCount,1);
 assert.equal(ctx.window.activeImportedTripId,null);assert.equal(nodes.result.hidden,true);
+
+// Saving truck settings returns to Account; invalid or failed saves stay on Truck settings.
+ctx.document.querySelectorAll=sel=>sel==='.page'?[nodes.settings,nodes.account,nodes.plan,nodes.saved,nodes.dashboard,nodes.connections,nodes.business]:[];
+nodes.s_driverMode.value='mile';nodes.s_mpg.value='7.5';nodes.s_driver.value='0';nodes.s_art.value='100';nodes.s_dispatch.value='0';nodes.s_factoring.value='0';
+vm.runInContext("tab('settings')",ctx);nodes.settingsForm.onsubmit({preventDefault(){}});assert.equal(nodes.settings.hidden,false);assert.equal(nodes.account.hidden,true);
+nodes.s_art.value='10';const originalSetItem=ctx.localStorage.setItem;ctx.localStorage.setItem=()=>{throw Error('Storage unavailable');};
+nodes.settingsForm.onsubmit({preventDefault(){}});assert.equal(nodes.settings.hidden,false);assert.equal(nodes.account.hidden,true);
+ctx.localStorage.setItem=originalSetItem;nodes.settingsForm.onsubmit({preventDefault(){}});assert.equal(nodes.settings.hidden,true);assert.equal(nodes.account.hidden,false);assert.equal(JSON.parse(data.get('sagi-profile')).mpg,7.5);assert.match(nodes.toast.textContent,/Truck settings saved/);
