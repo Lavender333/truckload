@@ -868,3 +868,7 @@ body:not(.account-required) #analyticsPreferences{display:none}
 #dashboard>.report-actions{margin-top:14px}
 @media(max-width:480px){.page-heading>.report-actions{width:100%}.report-actions>button{font-size:.88rem;padding-inline:10px;min-width:0}}
 .report-actions>button.text-button{flex:0 0 auto;min-width:44px}
+.file-export-dialog{box-sizing:border-box;width:min(420px,calc(100% - 32px));border:1px solid var(--line);border-radius:18px;padding:24px;background:var(--surface,#fff);color:inherit;box-shadow:0 14px 50px #0003}
+.file-export-dialog::backdrop{background:#14202c80}
+#fileExportName{font-weight:650;overflow-wrap:anywhere;margin:12px 0}
+.file-export-dialog .actions{margin-top:16px}
