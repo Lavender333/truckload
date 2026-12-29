@@ -13,6 +13,28 @@ Deno.serve(async(req:Request)=>{
   if(error||!user||user.is_anonymous||!user.email_confirmed_at||(user.banned_until&&Date.parse(user.banned_until)>Date.now()))return reply(401,{error:'Sign in again'});
   if(user.email?.toLowerCase()!=='truckload464@gmail.com')return reply(403,{error:'Administrator access required'});
   const body=await req.json();
+  if(body.action==='customer_workspace'||body.action==='customer_document'){
+   const id=body.id;
+   if(typeof id!=='string'||!/^[-0-9a-f]{36}$/i.test(id))return reply(400,{error:'Invalid customer'});
+   const {data:target,error:targetError}=await db.auth.admin.getUserById(id);
+   if(targetError||!target?.user||target.user.is_anonymous||!target.user.email_confirmed_at)return reply(404,{error:'Customer not found'});
+   const audit=await db.from('admin_activity').insert({actor_id:user.id,item_id:id,kind:'customer_account',details:{action:body.action,status:'viewed',reason:'Administrator opened customer workspace'}});
+   if(audit.error)return reply(503,{error:'Audit unavailable'});
+   if(body.action==='customer_document'){
+    const doc=body.documentId;
+    if(typeof doc!=='string'||!/^[-0-9a-f]{36}$/i.test(doc))return reply(400,{error:'Invalid document'});
+    const row=await db.from('driver_documents').select('id').eq('user_id',id).eq('id',doc).eq('deleted',false).maybeSingle();
+    if(row.error||!row.data)return reply(404,{error:'Document not found'});
+    const signed=await db.storage.from('truckload-driver-documents').createSignedUrl(id+'/'+doc,60);
+    return signed.error?reply(503,{error:'Document unavailable'}):reply(200,{url:signed.data.signedUrl});
+   }
+   const [records,docs]=await Promise.all([
+    db.from('driver_sync_records').select('record_key,value,updated_at').eq('user_id',id),
+    db.from('driver_documents').select('id,metadata,updated_at',{count:'exact'}).eq('user_id',id).eq('deleted',false).order('updated_at',{ascending:false}).limit(100)
+   ]);
+   if(records.error||docs.error)return reply(503,{error:'Workspace unavailable'});
+   return reply(200,{records:records.data,documents:docs.data.map(d=>({id:d.id,name:d.metadata?.name||'Rate confirmation',type:d.metadata?.type,updated_at:d.updated_at})),documentCount:docs.count});
+  }
   if(body.action==='manage_customer'){
    const {id,operation,reason}=body;
    if(typeof id!=='string'||!/^[-0-9a-f]{36}$/i.test(id)||!['edit','archive','reactivate','disable','enable'].includes(operation)||typeof reason!=='string'||reason.trim().length<10||reason.trim().length>500)return reply(400,{error:'Check the account action and reason.'});
@@ -88,3 +110,4 @@ Deno.serve(async(req:Request)=>{
   return reply(200,{requests:rows,total:requests.count??0,backupCount:backups.count??0,offset});
  }catch{return reply(503,{error:'Dashboard request failed'});}
 });
+

@@ -1,8 +1,66 @@
 'use strict';
 let rateconDBPromise=null,rateconDocs=[],reviewingRatecon=null,rateconURLs=[];
 window.activeRateconId=null;
-function rateconDB(){if(!rateconDBPromise)rateconDBPromise=new Promise((resolve,reject)=>{if(!window.indexedDB){reject(Error('Document storage is unavailable in this browser.'));return}const r=indexedDB.open('sagisolar-documents',1);r.onupgradeneeded=()=>r.result.createObjectStore('ratecons',{keyPath:'id'});r.onsuccess=()=>resolve(r.result);r.onerror=()=>reject(Error('Could not open document storage.'));r.onblocked=()=>reject(Error('Close other Truckload tabs and retry.'));});return rateconDBPromise;}
+function rateconDB(){if(!rateconDBPromise)rateconDBPromise=new Promise((resolve,reject)=>{if(!window.indexedDB){reject(Error('Document storage is unavailable in this browser.'));return}const r=indexedDB.open(window.TruckloadAccountId?'truckload-documents-'+window.TruckloadAccountId:'sagisolar-documents',window.TruckloadAccountId?2:1);r.onupgradeneeded=()=>{if(!r.result.objectStoreNames.contains('ratecons'))r.result.createObjectStore('ratecons',{keyPath:'id'});if(window.TruckloadAccountId&&!r.result.objectStoreNames.contains('syncQueue'))r.result.createObjectStore('syncQueue',{keyPath:'id'});};r.onsuccess=()=>resolve(r.result);r.onerror=()=>reject(Error('Could not open document storage.'));r.onblocked=()=>reject(Error('Close other Truckload tabs and retry.'));});return rateconDBPromise;}
 async function docOp(mode,action){const db=await rateconDB();return new Promise((resolve,reject)=>{const tx=db.transaction('ratecons',mode),request=action(tx.objectStore('ratecons'));let result;request.onsuccess=()=>result=request.result;tx.oncomplete=()=>resolve(result);tx.onerror=()=>reject(Error('Could not save or read the document. Browser storage may be full.'));tx.onabort=()=>reject(Error('Document storage was interrupted.'));});}
+// Keep document changes and their retry entry in the same IndexedDB transaction.
+let docSyncRunning=null;
+async function queueDocument(id,doc){
+ if(!window.TruckloadAccountId)return docOp('readwrite',s=>doc?s.put(doc):s.delete(id));
+ const db=await rateconDB();
+ await new Promise((resolve,reject)=>{const tx=db.transaction(['ratecons','syncQueue'],'readwrite');
+ const store=tx.objectStore('ratecons');if(doc)store.put(doc);else store.delete(id);
+ tx.objectStore('syncQueue').put({id,token:crypto.randomUUID(),deleted:!doc});tx.oncomplete=resolve;tx.onerror=tx.onabort=()=>reject(Error('Document storage failed.'));});
+ void retryTruckloadDocuments().catch(()=>{});
+}
+const saveSyncedDoc=doc=>queueDocument(doc.id,doc),deleteSyncedDoc=id=>queueDocument(id,null);
+async function documentQueue(){
+ const db=await rateconDB();return new Promise((resolve,reject)=>{const r=db.transaction('syncQueue').objectStore('syncQueue').getAll();r.onsuccess=()=>resolve(r.result);r.onerror=()=>reject(Error('Document queue unavailable.'));});
+}
+async function clearQueueEntry(item){
+ const db=await rateconDB();return new Promise((resolve,reject)=>{const tx=db.transaction('syncQueue','readwrite'),s=tx.objectStore('syncQueue'),r=s.get(item.id);r.onsuccess=()=>{if(r.result?.token===item.token)s.delete(item.id);};tx.oncomplete=resolve;tx.onerror=tx.onabort=()=>reject(Error('Document queue unavailable.'));});
+}
+async function retryTruckloadDocuments(){
+ if(!window.TruckloadAccountId)return;
+ if(docSyncRunning)return docSyncRunning;
+ docSyncRunning=(async()=>{
+  let pending=await documentQueue();window.TruckloadWorkspace.documentStatus(pending.length);
+  while(pending.length){
+   for(const item of pending){
+    if(item.deleted)await window.TruckloadWorkspace.removeDocument(item.id);
+    else{const doc=await docOp('readonly',s=>s.get(item.id));if(doc)await window.TruckloadWorkspace.uploadDocument(doc);else throw Error('Queued original missing on this device.');}
+    await clearQueueEntry(item);
+   }
+   pending=await documentQueue();window.TruckloadWorkspace.documentStatus(pending.length);
+  }
+ })().finally(()=>{docSyncRunning=null});
+ return docSyncRunning;
+}
+window.retryTruckloadDocuments=retryTruckloadDocuments;
+window.importLegacyTruckloadDocuments=async()=>{
+ if(!window.TruckloadAccountId)return;
+ const old=await new Promise((resolve,reject)=>{const r=indexedDB.open('sagisolar-documents',1);r.onupgradeneeded=()=>{if(!r.result.objectStoreNames.contains('ratecons'))r.result.createObjectStore('ratecons',{keyPath:'id'});};r.onsuccess=()=>resolve(r.result);r.onerror=()=>reject(r.error);});
+ try{
+  const docs=await new Promise((resolve,reject)=>{const r=old.transaction('ratecons').objectStore('ratecons').getAll();r.onsuccess=()=>resolve(r.result);r.onerror=()=>reject(r.error);});
+  for(const doc of docs)await saveSyncedDoc(doc);
+ }finally{old.close();}
+};
+window.restoreTruckloadDocuments=async()=>{
+ if(!window.TruckloadAccountId)return;
+ try{await retryTruckloadDocuments();}catch{return;}
+ try{
+  const rows=await window.TruckloadWorkspace.listDocuments(),pending=new Set((await documentQueue()).map(r=>r.id));
+  for(const row of rows){if(pending.has(row.id))continue;
+   if(row.deleted){await docOp('readwrite',s=>s.delete(row.id));continue;}
+   const existing=await docOp('readonly',s=>s.get(row.id));
+   if(existing&&existing.fingerprint===row.metadata.fingerprint&&JSON.stringify(existing.fields)===JSON.stringify(row.metadata.fields)&&existing.readStatus===row.metadata.readStatus)continue;
+   const doc=await window.TruckloadWorkspace.downloadDocument(row);
+   // A local edit made during download takes precedence.
+   if(!(await documentQueue()).some(r=>r.id===row.id))await docOp('readwrite',s=>s.put(doc));
+  }
+  if(!$('saved').hidden)renderSaved();
+ }catch(e){$('workspaceStatus').textContent='Some cloud documents could not be restored. Reconnect and reload to retry.';}
+};
 window.closeTruckloadDocumentStorage=async function(){
  if(rateconDBPromise){
   const db=await rateconDBPromise;
@@ -70,7 +128,7 @@ async function readSavedDoc(doc,forceOCR=false){
  const summary=fields.documentKind==='settlement'?(fields.loads.length?fields.loads.length+' individual load'+(fields.loads.length===1?'':'s')+' found. '+(fields.loads.length===1?'Load details filled below.':'Loads will be saved automatically.'):'Settlement detected. No reliable individual load rows found.'):count?'Read '+count+' of 5 load fields'+(r.ocrPages?' using scanning where needed':'')+'. ':'Readable text found, but no reliable load fields were recognized. Enter details manually.';
  updated={...updated,text:r.text,fields,readStatus:r.text.trim()?'read':'empty',note:(r.text.trim()?summary+' ':'No readable text found. Try a clearer PDF or photo, or enter details manually. ')+(r.pagesRead?'Read all '+r.pagesRead+' page'+(r.pagesRead===1?'':'s')+'. ':'')+(fields.warnings||[]).join(' ')+' '+r.note};
  }catch(e){updated={...updated,readStatus:'error',note:'Reading did not finish: '+e.message+' You can retry scanning or enter details manually.'};}
- try{await docOp('readwrite',store=>store.put(updated));showRatecon(updated);updateAssumptions();if(updated.readStatus==='read'){
+ try{await saveSyncedDoc(updated);showRatecon(updated);updateAssumptions();if(updated.readStatus==='read'){
  const f=updated.fields||{};
  const imported=RateconCore.importTrips(saved,updated,defaults,profile,TripCore.estimate,()=>crypto.randomUUID());
  if(imported.changed&&!persist('sagi-trips',imported.next))throw Error('Could not save trips on this device.');
@@ -86,7 +144,7 @@ async function readSavedDoc(doc,forceOCR=false){
 }
 $('retryRateconRead').onclick=()=>{if(reviewingRatecon&&!readingController&&canReplaceForm($('tripForm')))readSavedDoc(reviewingRatecon,true)};
 $('rateconFile').onchange=async()=>{const file=$('rateconFile').files[0];if(!file)return;if(!canReplaceForm($('tripForm'))){$('rateconFile').value='';return}$('rateconReview').hidden=true;setReading(true);$('rateconStatus').textContent='Checking and saving your document…';
- try{const all=await docOp('readonly',store=>store.getAll());const bytes=await file.arrayBuffer(),type=RateconCore.detectType(new Uint8Array(bytes));if(!type)throw Error('Choose a valid PDF, JPG, PNG or WebP file. Export HEIC photos as JPG or PDF first.');const fingerprint=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',bytes)),b=>b.toString(16).padStart(2,'0')).join('');const same=all.find(d=>d.fingerprint===fingerprint);if(same){await readSavedDoc(same);return;}const doc={fingerprint,id:crypto.randomUUID(),name:file.name.slice(0,200),size:file.size,type,blob:new Blob([bytes],{type}),createdAt:new Date().toISOString(),text:'',note:'Document saved. Reading has not completed.',fields:{},readStatus:'pending'};await docOp('readwrite',store=>store.put(doc));await readSavedDoc(doc);
+ try{const all=await docOp('readonly',store=>store.getAll());const bytes=await file.arrayBuffer(),type=RateconCore.detectType(new Uint8Array(bytes));if(!type)throw Error('Choose a valid PDF, JPG, PNG or WebP file. Export HEIC photos as JPG or PDF first.');const fingerprint=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',bytes)),b=>b.toString(16).padStart(2,'0')).join('');const same=all.find(d=>d.fingerprint===fingerprint);if(same){await readSavedDoc(same);return;}const doc={fingerprint,id:crypto.randomUUID(),name:file.name.slice(0,200),size:file.size,type,blob:new Blob([bytes],{type}),createdAt:new Date().toISOString(),text:'',note:'Document saved. Reading has not completed.',fields:{},readStatus:'pending'};await saveSyncedDoc(doc);await readSavedDoc(doc);
  }catch(e){scanFailed(e.message);}finally{setReading(false);$('rateconFile').value='';}};
 function showRatecon(doc,selectedIndex){
  reviewingRatecon=doc;
@@ -128,7 +186,7 @@ function showRatecon(doc,selectedIndex){
 async function renderRatecons(){try{rateconDocs=(await docOp('readonly',s=>s.getAll())).sort((a,b)=>b.createdAt.localeCompare(a.createdAt));$('rateconList').innerHTML=rateconDocs.map(d=>`<article class="trip-card document-item"><h3 class="document-title">${esc(d.name)}</h3><small>${new Date(d.createdAt).toLocaleDateString()} · ${(d.size/1024/1024).toFixed(2)} MB · ${d.type==='application/pdf'?'PDF':'Photo'}${d.fields.loadNumber?' · Load '+esc(d.fields.loadNumber):''}</small><div class="actions"><button data-review="${d.id}">Review & use</button><button data-open="${d.id}">Open original ↗</button><a href="${fileURL(d)}" download="${esc(d.name)}">Download</a><button class="text-button" data-delete="${d.id}">Remove document</button></div><label>Attach to an existing saved trip<select data-attach="${d.id}"><option value="">Choose a saved trip</option>${saved.map(s=>`<option value="${s.id}">${esc(tripLabel(s))}${s.rateconId===d.id?' · Attached':''}</option>`).join('')}</select></label><small>${saved.filter(s=>s.rateconId===d.id).length} saved trip(s) linked</small></article>`).join('')||'<div class="card">No rate confirmations uploaded yet.</div>';
  for(const b of $('rateconList').querySelectorAll('[data-review]'))b.onclick=async()=>{if(readingController||!canReplaceForm($('tripForm'))||!canDiscardActualForms())return;let doc=rateconDocs.find(d=>d.id===b.dataset.review);if(!doc.reviewedAt){if(!doc.text?.trim()){tab('plan');$('uploadPanel').open=true;await readSavedDoc(doc);return;}doc={...doc,fields:RateconCore.suggest(doc.text),readStatus:'read',note:'Details refreshed from the document text.'};}clearScanRecovery();if(RateconCore.importableLoads(doc.fields).some(f=>!RateconCore.matchingTrip(saved,f,doc))){tab('plan');$('uploadPanel').open=true;await readSavedDoc(doc);return;}showRatecon(doc);if(window.activeImportedTripId)markFormSaved($('tripForm'));else markFormChanged($('tripForm'));updateAssumptions();calculate();tab('plan');$('uploadPanel').open=true;$('rateconReview').scrollIntoView({behavior:motionScrollBehavior(),block:'start'});};for(const b of $('rateconList').querySelectorAll('[data-open]'))b.onclick=()=>openDocument(rateconDocs.find(d=>d.id===b.dataset.open));
  for(const select of $('rateconList').querySelectorAll('[data-attach]'))select.onchange=()=>{if(!select.value)return;const trip=saved.find(s=>String(s.id)===select.value);if(trip.rateconId&&trip.rateconId!==select.dataset.attach&&!confirm('Replace the document attached to this saved trip?')){select.value='';return}const next=saved.map(s=>String(s.id)===select.value?{...s,rateconId:select.dataset.attach}:s);if(persist('sagi-trips',next)){saved=next;renderRatecons();toast('Rate confirmation attached to saved trip.');}};
- for(const b of $('rateconList').querySelectorAll('[data-delete]'))b.onclick=async()=>{if(!confirm('Remove this document from this browser? Your trip estimates will remain.'))return;const id=b.dataset.delete,next=saved.map(s=>s.rateconId===id?{...s,rateconId:null}:s);if(!persist('sagi-trips',next))return;saved=next;try{await docOp('readwrite',s=>s.delete(id));if(window.activeRateconId===id)window.setActiveRatecon(null);if(reviewingRatecon?.id===id){reviewingRatecon=null;$('rateconReview').hidden=true;}renderRatecons();toast('Document removed.');}catch(e){toast(e.message)}};
+ for(const b of $('rateconList').querySelectorAll('[data-delete]'))b.onclick=async()=>{if(!confirm('Remove this document from your account and synced devices? Your trip estimates will remain.'))return;const id=b.dataset.delete,next=saved.map(s=>s.rateconId===id?{...s,rateconId:null}:s);if(!persist('sagi-trips',next))return;saved=next;try{await deleteSyncedDoc(id);if(window.activeRateconId===id)window.setActiveRatecon(null);if(reviewingRatecon?.id===id){reviewingRatecon=null;$('rateconReview').hidden=true;}renderRatecons();toast('Document removed.');}catch(e){toast(e.message)}};
  }catch(e){$('rateconList').textContent=e.message;}}
 window.renderRatecons=renderRatecons;
 const renderSavedWithoutRatecon=renderSaved;

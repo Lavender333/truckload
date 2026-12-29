@@ -42,6 +42,25 @@ function customerRow(r){
  const disabled=r.disabled===true,archived=r.status==='archived';
  row.append(node('h3',r.display_name||r.email),...(r.display_name?[node('p',r.email)]:[]),...(r.phone?[node('p','Phone (unverified): '+r.phone)]:[]),addressDetails(r),node('p','Profile: '+(archived?'Archived':'Active')+(r.archived_at?' · since '+date(r.archived_at):'')),node('p','Sign-in: '+(disabled?'Disabled':'Enabled')),node('p','Created: '+date(r.created_at)),node('p','Last sign-in: '+date(r.last_sign_in_at)),node('p','Latest backup: '+date(r.saved_at)));
  if(!r.id)return row;
+ const workspace=node('details','');workspace.append(node('summary','Saved trips, expenses & documents'));
+ const content=node('div','');const view=node('button','Load customer records');view.type='button';
+ view.onclick=()=>run(async()=>{
+  const data=await call({action:'customer_workspace',id:r.id});content.replaceChildren();
+  const labels={'sagi-profile':'Truck settings','sagi-trips':'Trips and loads','sagi-fuel':'Fuel and DEF','sagi-provider':'Fuel provider','truckload-business-budgets':'Business budgets','truckload-business-expenses':'Business expenses'};
+  for(const rec of data.records||[]){
+   const item=node('details','');item.append(node('summary',(labels[rec.record_key]||rec.record_key)+(Array.isArray(rec.value)?' ('+rec.value.length+')':'')+' · '+date(rec.updated_at)));
+   const details=node('pre',JSON.stringify(rec.value,null,2));details.style.whiteSpace='pre-wrap';details.style.overflowWrap='anywhere';item.append(details);content.append(item);
+  }
+  content.append(node('h4','Original documents ('+(data.documentCount||0)+')'));
+  for(const doc of data.documents||[]){
+   const item=node('p',doc.name+' · '+date(doc.updated_at)+' ');const button=node('button','Prepare secure link');button.type='button';
+   button.onclick=()=>run(async()=>{const result=await call({action:'customer_document',id:r.id,documentId:doc.id});const a=node('a','Open original (expires in 60 seconds)');a.href=result.url;a.target='_blank';a.rel='noopener noreferrer';item.append(a);button.disabled=true;});
+   item.append(button);content.append(item);
+  }
+  if((data.documentCount||0)>100)content.append(node('p','Showing the latest 100 documents.'));
+  if(!(data.records||[]).length)content.append(node('p','No synced trip records yet.'));
+ });
+ workspace.append(view,content);row.append(workspace);
  const manage=node('details','');manage.append(node('summary','Manage customer account'));
  const reason=document.createElement('textarea');reason.maxLength=500;reason.placeholder='Required: explain why (10–500 characters)';
  manage.append(node('p','Changes are recorded in the administrator audit log. Login email and subscription billing are not changed.'),field('Reason for change (administrator only)',reason));
@@ -100,3 +119,4 @@ for(const direction of ['Previous','Next']){const delta=direction==='Next'?50:-5
 function clearPrivate(){administratorEmail='';for(const id of ['adminMetrics','adminAccountMetrics','metricRows','metricUpdated','adminRequests','adminCounts','adminDrivers','adminHealth','adminSupport','adminActivity','adminOutages'])$(id).replaceChildren();$('adminPanel').hidden=true;$('adminAuth').hidden=false;offset=driverOffset=supportOffset=activityOffset=0;$('driverSearch').value='';}
 $('adminSignOut').onclick=()=>run(async()=>{clearPrivate();const {error}=await client.auth.signOut({scope:'local'});if(error)throw error;$('adminStatus').textContent='Signed out.';});
 controls();
+

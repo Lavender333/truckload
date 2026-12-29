@@ -15,7 +15,7 @@ const html=fs.readFileSync('dist/index.html','utf8');assert.match(html,/<h1>Chec
 console.log('PASS: script startup, estimate/save, tabs, pending finalization, separate DEF/diesel price, business budget/dashboard and navigation targets.');
 
 // Preserve familiar labels and test loss/completion states without changing math.
-assert.match(html,/Rate \(\$\)/);assert.match(html,/Check numbers first/);assert.match(html,/No account is required to use the calculator/);
+assert.match(html,/Rate \(\$\)/);assert.match(html,/Check numbers first/);assert.match(html,/One account. All your trips./);
 vm.runInContext("markFormChanged($('tripForm'))",ctx);assert.equal(vm.runInContext("dirtyForms.has($('tripForm'))",ctx),true);vm.runInContext("markFormSaved($('tripForm'))",ctx);assert.equal(vm.runInContext("dirtyForms.has($('tripForm'))",ctx),false);
 vm.runInContext("saved[0].actual={completedAt:'2026-10-18',pay:100,fuel:200,fuelGallons:40,defGallons:0,defCost:0,tolls:0,scale:0,reefer:0,parking:0,other:0,lumperPayer:'none',lumper:0};renderSaved()",ctx);assert.match(nodes.savedList.innerHTML,/trip-status completed/);assert.match(nodes.savedList.innerHTML,/trip-status loss/);assert.doesNotMatch(nodes.savedList.innerHTML,/Expenses Pending/);
 nodes.pay.value='100';vm.runInContext('calculate()',ctx);assert.match(nodes.result.innerHTML,/loss-amount/);assert.match(nodes.result.innerHTML,/result-status loss/);assert.match(nodes.currentAssumptions.textContent,/Defaults: \$3.50\/gal and 6.5 MPG/);
@@ -82,7 +82,7 @@ console.log('PASS: reporting range navigation, earnings visualization, trip and 
 
 // Dashboard is the initial page and the calculator remains directly accessible.
 assert.match(html,/<nav[^>]*><button type="button" data-tab="dashboard" class="active"/);
-assert.match(html,/<section id="dashboard" class="page">/);
+assert.match(html,/<section id="dashboard" class="page" hidden>/);
 assert.match(html,/<section id="plan" class="page" hidden>/);
 assert.match(nodes.dashboardTotals.innerHTML,/Weekly gross/);
 assert.match(nodes.dashboardTotals.innerHTML,/Diesel cost/);
