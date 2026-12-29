@@ -121,14 +121,22 @@ assert.match(nodes.dashboardTotals.innerHTML,/Add missing mileage\/costs to esti
 for(const id of ['exportFuelExcel','exportFuelPDF','exportFuel','exportTripsExcel','exportTripsPDF','export','exportEarningsExcel','exportEarningsPDF','exportWeek']){
  assert.equal(typeof nodes[id].onclick,'function','Export remains functional: '+id);
 }
-assert.match(html,/id="receiptFile" accept="image\/\*" aria-label="Take or upload a receipt picture"/);
+assert.match(html,/id="receiptFile" accept="image\/\*" hidden/);
 assert.match(html,/id="businessScanReceipt"[^>]*>.*?Take or upload a picture/);
 assert.ok(html.indexOf('id="exportEarningsExcel"')<html.indexOf('id="dashboardTotals"'));
 assert.match(html,/class="action-menu export-menu"/);
 assert.match(html,/class="danger-action">Clear purchases/);
 assert.match(nodes.savedList.innerHTML,/class="danger-action">Delete trip/);
-let pickerOpened=0;nodes.receiptFile.click=()=>pickerOpened++;
-nodes.businessScanReceipt.onclick();assert.equal(pickerOpened,1);
+nodes.businessScanReceipt.onclick();assert.equal(nodes.receiptUploadPanel.open,true);
+// Both scanner menus use a shared chooser, with distinct camera, gallery, and PDF sources.
+for(const [kind,pairs] of Object.entries({ratecon:[['rateconCameraButton','rateconCamera'],['rateconPhotoButton','rateconPhoto'],['rateconPdfButton','rateconFile']],receipt:[['receiptCameraButton','receiptCamera'],['receiptPhotoButton','receiptFile']]})){
+ ctx.scanKind=kind;ctx.scanInputs=[];vm.runInContext('bindScanSources(scanKind,input=>scanInputs.push(input.id))',ctx);
+ for(const [button,input] of pairs){let opened=0;nodes[input].click=()=>opened++;nodes[button].onclick();assert.equal(opened,1);nodes[input].onchange();assert.equal(ctx.scanInputs.at(-1),input);nodes[input].disabled=true;nodes[button].onclick();assert.equal(opened,1);nodes[input].disabled=false;}
+ const panel=nodes[kind==='ratecon'?'uploadPanel':'receiptUploadPanel'];panel.setAttribute=()=>{};vm.runInContext('setScanSourcesBusy(scanKind,true)',ctx);assert.equal(panel.open,true);for(const [button,input] of pairs){assert.equal(nodes[button].disabled,true);assert.equal(nodes[input].disabled,true);}vm.runInContext('setScanSourcesBusy(scanKind,false)',ctx);
+}
+assert.match(html,/id="rateconCamera" accept="image\/\*" capture="environment" hidden/);assert.match(html,/id="receiptCamera" accept="image\/\*" capture="environment" hidden/);
+assert.match(html,/id="rateconFile" accept="application\/pdf,\.pdf" hidden/);
+assert.equal((html.match(/class="card scan-choice shared-scanner"/g)||[]).length,2);
 let resetCount=0;nodes.tripForm.reset=()=>resetCount++;
 ctx.window.truckloadReading=true;nodes.newLoad.onclick();assert.equal(resetCount,0);
 ctx.window.truckloadReading=false;nodes.newLoad.onclick();assert.equal(resetCount,1);

@@ -929,3 +929,51 @@ body.account-required #cloudSignOut{display:none!important}
 /* Keep record menus in the normal flow so deletion is never hidden behind the bottom bar. */
 .record-menu[open] .action-menu-items{position:static;margin-top:6px;box-shadow:none}
 body:not(.account-required) #account:has(#cloudSignedIn[hidden]) #cloudSignOut{display:none}
+
+/* Shared disclosure and source chooser for all document scans. */
+#plan .shared-scanner,#connections .shared-scanner{
+ width:100%;max-width:740px;margin:0 0 12px;padding:0;border:1px solid var(--line);
+ border-radius:18px;background:var(--surface);box-shadow:0 3px 12px #17232e10;box-sizing:border-box;
+}
+#plan .shared-scanner>summary,#connections .shared-scanner>summary,.scan-launch{
+ display:flex;align-items:center;justify-content:flex-start;gap:12px;
+ min-height:76px;padding:14px 16px;box-sizing:border-box;border:0;border-radius:17px;
+ background:#ffbd45;color:#17232e;font-size:1.06rem;font-weight:750;line-height:1.35;
+ list-style:none;text-align:left;cursor:pointer;width:100%;
+}
+#plan .shared-scanner[open]>summary,#connections .shared-scanner[open]>summary{border-radius:17px 17px 0 0}
+#plan .shared-scanner>summary>span:nth-child(2),#connections .shared-scanner>summary>span:nth-child(2),.scan-launch>span:nth-child(2){flex:1;min-width:0}
+#plan .shared-scanner>summary small,#connections .shared-scanner>summary small,.scan-launch small{display:block;color:#483a20;font-size:.85rem;font-weight:550;margin-top:3px}
+#plan .shared-scanner>summary::before,#connections .shared-scanner>summary::before{display:none}
+#plan .shared-scanner>summary::after,#connections .shared-scanner>summary::after,.scan-launch::after{
+ content:'';display:block;position:static;flex:0 0 9px;width:9px;height:9px;border:0;border-right:2px solid #17232e;border-bottom:2px solid #17232e;transform:rotate(45deg);margin:0 4px 4px 0;
+}
+#plan .shared-scanner[open]>summary::after,#connections .shared-scanner[open]>summary::after{transform:rotate(225deg);margin-top:5px}
+#plan .shared-scanner>summary::-webkit-details-marker,#connections .shared-scanner>summary::-webkit-details-marker{display:none}
+.scan-body{padding:12px 16px 14px}
+.scan-body #rateconReview{margin:12px 0 0}
+.scan-sources{display:grid;gap:8px}
+.scan-source{display:flex;justify-content:flex-start;align-items:center;gap:12px;min-height:54px;padding:10px 12px;border:1px solid var(--line);border-radius:12px;background:var(--surface);color:var(--ink);font-size:1rem;font-weight:600;text-align:left;box-shadow:none}
+.scan-source:hover{background:var(--paper)}
+.scan-source>span:nth-child(2){flex:1}
+.source-arrow{color:var(--muted);font-size:1.4rem;line-height:1}
+.source-icon{position:relative;display:block;width:23px;height:21px;flex:0 0 23px;border:1.8px solid currentColor;border-radius:4px;color:var(--muted)}
+.source-camera:before{content:'';position:absolute;top:-5px;left:5px;width:8px;height:4px;border:1.8px solid currentColor;border-bottom:0;border-radius:2px 2px 0 0;background:var(--surface)}
+.source-camera:after{content:'';position:absolute;top:4px;left:6px;width:7px;height:7px;border:1.8px solid currentColor;border-radius:50%}
+.source-photo:before{content:'';position:absolute;bottom:3px;left:4px;width:11px;height:8px;border-left:1.8px solid currentColor;border-top:1.8px solid currentColor;transform:rotate(35deg)}
+.source-photo:after{content:'';position:absolute;top:3px;right:3px;width:4px;height:4px;border-radius:50%;background:currentColor}
+.source-pdf{width:18px;height:23px;flex-basis:18px;margin-inline:2px 3px}
+.source-pdf:after{content:'';position:absolute;top:8px;left:3px;width:9px;height:5px;border-block:1.8px solid currentColor}
+.scan-sources input[hidden]{display:none!important}
+.shared-scanner[aria-busy=true] .scan-source{opacity:.55;cursor:progress}
+.receipt-entry-actions{margin:0 0 12px}
+.scan-launch{margin-bottom:12px;border-radius:14px}
+.scan-launch::after{transform:rotate(-45deg)}
+#plan .shared-scanner #rateconStatus,#connections .shared-scanner #receiptStatus{font-size:.9rem;line-height:1.45}
+#rateconStatus:empty,#receiptStatus:empty{display:none}
+#rateconReview{margin:0 12px 12px}
+@media(max-width:480px){
+ #plan .shared-scanner>summary,#connections .shared-scanner>summary,.scan-launch{min-height:70px;padding:12px 14px}
+ .scan-body{padding:12px}
+}
+html[data-theme="dark"] #plan .shared-scanner[open]>summary::after{border-right-color:#17232e;border-bottom-color:#17232e}

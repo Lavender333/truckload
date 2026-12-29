@@ -61,7 +61,7 @@ $('newLoad').onclick=()=>{
 // Use the single existing receipt pipeline for both fuel and other expenses.
 $('businessScanReceipt').onclick=()=>{
  if(window.truckloadReading||window.truckloadReceiptReading){toast('Wait for the current scan to finish.');return;}
- if(tab('connections'))$('receiptFile').click();
+ if(tab('connections')){$('receiptUploadPanel').open=true;$('receiptUploadPanel').querySelector?.('summary')?.focus({preventScroll:true});}
 };
 // Native disclosures preserve keyboard/touch access. Close utilities after a selection or outside click.
 document.addEventListener?.('click',e=>{
@@ -73,3 +73,21 @@ document.addEventListener?.('click',e=>{
 document.addEventListener?.('keydown',e=>{
  if(e.key==='Escape'){const menu=e.target.closest?.('.action-menu[open]');if(menu){menu.open=false;menu.querySelector('summary')?.focus();}}
 });
+
+// Shared camera/photo/PDF picker: each source uses its own native file input;
+// both scanners retain their existing processing and storage pipelines.
+const scanSources={
+ ratecon:[['rateconCameraButton','rateconCamera'],['rateconPhotoButton','rateconPhoto'],['rateconPdfButton','rateconFile']],
+ receipt:[['receiptCameraButton','receiptCamera'],['receiptPhotoButton','receiptFile']]
+};
+function bindScanSources(kind,handler){
+ for(const [buttonId,inputId] of scanSources[kind]){
+  const input=$(inputId);$(buttonId).onclick=()=>{if(!input.disabled)input.click();};
+  input.onchange=()=>handler(input);
+ }
+}
+function setScanSourcesBusy(kind,active){
+ for(const [buttonId,inputId] of scanSources[kind]){$(buttonId).disabled=active;$(inputId).disabled=active;}
+ const panel=$(kind==='ratecon'?'uploadPanel':'receiptUploadPanel');
+ panel.setAttribute('aria-busy',String(active));if(active)panel.open=true;
+}

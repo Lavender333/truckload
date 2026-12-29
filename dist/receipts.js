@@ -3,9 +3,9 @@
  const core=window.TruckloadReceiptCore,storage=window.TruckloadDocumentStorage;
  let busy=false,selected=null,reviewItems=[];
  const say=m=>$('receiptStatus').textContent=m;
- const setBusy=v=>{busy=v;window.truckloadReceiptReading=v;$('receiptFile').disabled=v;$('receiptScanner').setAttribute('aria-busy',String(v));const submit=$('receiptReview').querySelector('button[type=submit]');if(submit)submit.disabled=v;$('businessScanReceipt').disabled=v;};
+ const setBusy=v=>{busy=v;window.truckloadReceiptReading=v;setScanSourcesBusy('receipt',v);$('receiptProgress').hidden=!v;const submit=$('receiptReview').querySelector('button[type=submit]');if(submit)submit.disabled=v;$('businessScanReceipt').disabled=v;};
  function renderReview(doc){
-  selected=doc;const fields=doc.fields||{};reviewItems=(fields.items?.length?fields.items:[{category:'Other',total:null,gallons:null}]).map(x=>({...x}));
+  $('receiptUploadPanel').open=true;selected=doc;const fields=doc.fields||{};reviewItems=(fields.items?.length?fields.items:[{category:'Other',total:null,gallons:null}]).map(x=>({...x}));
   $('receiptReview').hidden=false;$('receiptDate').value=fields.date||'';$('receiptVendor').value=fields.vendor||'';$('receiptWarnings').textContent=(fields.warnings||[]).join(' ');
   paintItems();
  }
@@ -43,8 +43,8 @@
  async function getReceipt(id){
   let doc=await docOp('readonly',s=>s.get(id));if(!doc&&window.TruckloadAccountId){let row=null;try{row=await window.TruckloadWorkspace.getDocument(id);}catch{/* Offline receipt still saves on this device. */}if(row){await storeRemoteMetadata(row);doc=await docOp('readonly',s=>s.get(id));}}return doc?.kind==='receipt'?doc:null;
  }
- $('receiptFile').onchange=async()=>{
-  const file=$('receiptFile').files[0];if(!file||busy)return;if(window.truckloadReading){say('Wait for the current rate confirmation scan.');$('receiptFile').value='';return;}
+ bindScanSources('receipt',async input=>{
+  const file=input.files[0];if(!file)return;if(busy||window.truckloadReading){say('Wait for the current scan to finish.');input.value='';return;}
   setBusy(true);$('receiptReview').hidden=true;say('Checking and compressing receipt…');
   try{
    const source=await storage.fingerprint(await file.arrayBuffer()),id=storage.idFor(await storage.fingerprint(new TextEncoder().encode('receipt:'+source)));
@@ -54,8 +54,8 @@
    const doc={id,kind:'receipt',sourceFingerprint:source,fingerprint,name:'Truck Load Receipt '+new Date().toISOString().slice(0,10)+(blob.type==='image/png'?'.png':blob.type==='image/webp'?'.webp':'.jpg'),size:blob.size,originalSize:file.size,type:blob.type,blob,createdAt:new Date().toISOString(),fields:{},receiptState:'pending',readStatus:'pending',note:'Receipt photo saved.'};
    await saveSyncedDoc(doc);await scan(doc);
   }catch(e){say(e.message||'Could not save receipt.');}
-  finally{$('receiptFile').value='';setBusy(false);}
- };
+  finally{input.value='';setBusy(false);}
+ });
  $('receiptReview').onsubmit=async e=>{e.preventDefault();if(!selected||busy)return;setBusy(true);
   try{const fields={date:$('receiptDate').value,vendor:$('receiptVendor').value.trim(),items:reviewItems.map(x=>({...x})),total:reviewItems.reduce((n,x)=>n+(x.total||0),0),warnings:[]};await post(selected,fields);}
   catch(e){say(e.message);}finally{setBusy(false);}

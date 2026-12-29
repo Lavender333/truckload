@@ -135,9 +135,9 @@ window.setActiveRatecon=function(id,name){window.activeRateconId=id;$('attachedR
 let readingController=null,failedRatecon=null;
 function clearScanRecovery(){failedRatecon=null;$('rateconRecovery').hidden=true;}
 function scanFailed(message,doc=null){failedRatecon=doc;$('rateconStatus').textContent=message;$('rateconRecovery').hidden=false;}
-$('retryFailedScan').onclick=()=>{if(window.truckloadReading)return;if(failedRatecon){if(canReplaceForm($('tripForm')))readSavedDoc(failedRatecon,true);}else $('rateconFile').click();};
+$('retryFailedScan').onclick=()=>{if(window.truckloadReading)return;if(failedRatecon){if(canReplaceForm($('tripForm')))readSavedDoc(failedRatecon,true);}else{$('uploadPanel').open=true;$('rateconCameraButton').focus();}};
 $('manualAfterScan').onclick=()=>{if(window.truckloadReading)return;$('manualEntry').click();};
-function setReading(active){window.truckloadReading=active;$('rateconProgress').hidden=!active;if(active){clearScanRecovery();clearEstimate();$('rateconStatus').textContent='';}else calculate({live:true});$('manualEntry').disabled=active;$('rateconFile').disabled=active;$('cancelRateconRead').hidden=!active;$('retryRateconRead').disabled=active;$('tripForm').querySelector('button[type="submit"]').disabled=active;}
+function setReading(active){window.truckloadReading=active;$('rateconProgress').hidden=!active;if(active){clearScanRecovery();clearEstimate();$('rateconStatus').textContent='';}else calculate({live:true});$('manualEntry').disabled=active;setScanSourcesBusy('ratecon',active);$('cancelRateconRead').hidden=!active;$('retryRateconRead').disabled=active;$('tripForm').querySelector('button[type="submit"]').disabled=active;}
 $('cancelRateconRead').onclick=()=>readingController?.abort();
 async function readSavedDoc(doc,forceOCR=false){
  const fuelPrice=$('price').value;$('tripForm').reset();$('price').value=fuelPrice;last=null;window.activeImportedTripId=null;const defaults={};tripNumbers.forEach(k=>defaults[k]=Number($(k).value));Object.assign(defaults,{lumper:null,lumperPayer:'unknown',lumperDeduct:false});
@@ -163,7 +163,7 @@ async function readSavedDoc(doc,forceOCR=false){
  }else{scanFailed(updated.note,updated);$('rateconReview').scrollIntoView({behavior:motionScrollBehavior(),block:'start'});}await renderRatecons();}catch(e){if(updated.readStatus==='read')$('rateconStatus').textContent='Your extracted fields are available below, but saving failed: '+e.message;else scanFailed(updated.note+' Your document update could not be saved: '+e.message,updated);}finally{readingController=null;setReading(false);}return updated;
 }
 $('retryRateconRead').onclick=()=>{if(reviewingRatecon&&!readingController&&canReplaceForm($('tripForm')))readSavedDoc(reviewingRatecon,true)};
-$('rateconFile').onchange=async()=>{const file=$('rateconFile').files[0];if(!file)return;if(window.truckloadReceiptReading){toast('Wait for the receipt scan to finish.');$('rateconFile').value='';return;}if(!canReplaceForm($('tripForm'))){$('rateconFile').value='';return}$('rateconReview').hidden=true;setReading(true);$('rateconStatus').textContent='Checking and saving your document…';
+bindScanSources('ratecon',async input=>{const file=input.files[0];if(!file)return;if(window.truckloadReading||window.truckloadReceiptReading){toast('Wait for the current scan to finish.');input.value='';return;}if(!canReplaceForm($('tripForm'))){input.value='';return}$('rateconReview').hidden=true;setReading(true);$('rateconStatus').textContent='Checking and saving your document…';
  try{
  const core=TruckloadDocumentStorage,bytes=await file.arrayBuffer(),type=RateconCore.detectType(new Uint8Array(bytes));if(!type)throw Error('Choose a valid PDF, JPG, PNG or WebP file. Export HEIC photos as JPG or PDF first.');
  const fingerprint=await core.fingerprint(bytes),all=await docOp('readonly',store=>store.getAll());let same=all.find(d=>d.kind!=='receipt'&&d.fingerprint===fingerprint);
@@ -176,7 +176,7 @@ $('rateconFile').onchange=async()=>{const file=$('rateconFile').files[0];if(!fil
  const doc={fingerprint,id:core.idFor(fingerprint),name:file.name.slice(0,200),size:file.size,type,blob:new Blob([bytes],{type}),createdAt:new Date().toISOString(),text:'',note:'Document saved. Reading has not completed.',fields:{},readStatus:'pending'};
  const cached=await saveSyncedDoc(doc);await readSavedDoc({...cached,blob:doc.blob});
 
- }catch(e){scanFailed(e.message);}finally{setReading(false);$('rateconFile').value='';}};
+ }catch(e){scanFailed(e.message);}finally{setReading(false);input.value='';}});
 function showRatecon(doc,selectedIndex){
  reviewingRatecon=doc;
  const isSettlement=doc.fields.documentKind==='settlement',isMulti=Array.isArray(doc.fields.loads),loads=isMulti?doc.fields.loads:[];

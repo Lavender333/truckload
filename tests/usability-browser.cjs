@@ -20,7 +20,7 @@ const server=createServer(async(req,res)=>{try{const url=new URL(req.url,'http:/
  assert.equal(await page.locator('#loadDetails').evaluate(e=>e.open),false);
  assert.equal(await page.locator('#target').isVisible(),false);
  assert.equal(await page.locator('#price').isVisible(),false);
- await page.locator('#uploadPanel>summary').click();assert(await page.locator('#rateconFile').isVisible());
+ await page.locator('#uploadPanel>summary').click();assert(await page.locator('#rateconCameraButton').isVisible());assert(await page.locator('#rateconPhotoButton').isVisible());assert(await page.locator('#rateconPdfButton').isVisible());
  const manual=page.locator('#manualEntry');const tap=await manual.boundingBox();
  await page.mouse.move(tap.x+tap.width/2,tap.y+tap.height/2);await page.mouse.down();await page.waitForTimeout(130);
  assert.match(await manual.evaluate(e=>getComputedStyle(e).transform),/matrix\(0\.97,/);await page.mouse.up();assert.equal(await page.locator('#uploadPanel').evaluate(e=>e.open),false);
