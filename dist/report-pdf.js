@@ -1,0 +1,57 @@
+/* Self-contained, text-based PDF reports. All amounts come from the existing workspace calculations. */
+(function(root,factory){const api=factory();if(typeof module==='object')module.exports=api;else root.TruckloadPDF=api;})(globalThis,()=>{
+ 'use strict';
+ const W=612,H=792,M=36,CW=W-2*M,BOTTOM=738,TABLE_BOTTOM=695;
+ const navy='#17232e',amber='#ffbc43',ink='#192a39',muted='#526475',line='#dce3e8',paper='#f4f7f9',white='#ffffff',green='#167253',red='#a53030';
+ const numeric=n=>typeof n==='number'&&Number.isFinite(n);
+ const usd=n=>numeric(n)?new Intl.NumberFormat('en-US',{style:'currency',currency:'USD'}).format(n):'N/A';
+ const num=(n,dp=2)=>numeric(n)?new Intl.NumberFormat('en-US',{minimumFractionDigits:dp,maximumFractionDigits:dp}).format(n):'N/A';
+ const text=s=>String(s??'').replace(/[\r\n\t]+/g,' ').replace(/[\x00-\x1f\x7f]/g,'').trim();
+ const cp1252={'€':128,'‚':130,'ƒ':131,'„':132,'…':133,'†':134,'‡':135,'ˆ':136,'‰':137,'Š':138,'‹':139,'Œ':140,'Ž':142,'‘':145,'’':146,'“':147,'”':148,'•':149,'–':150,'—':151,'˜':152,'™':153,'š':154,'›':155,'œ':156,'ž':158,'Ÿ':159};
+ function encode(v){return Array.from(text(v)).map(c=>{const n=c.charCodeAt(0);if(c==='\\'||c==='('||c===')')return '\\'+c;if(n>=32&&n<=126)return c;const byte=cp1252[c]??(n>=160&&n<=255?n:undefined);if(byte!==undefined)return '\\'+byte.toString(8).padStart(3,'0');return (c.normalize('NFKD').replace(/[^\x20-\x7e]/g,'')||'?').replace(/[\\()]/g,'\\$&');}).join('');}
+ // Helvetica widths are approximated conservatively so wrapped text stays inside cells.
+ function width(v,size,bold=false){return Array.from(String(v)).reduce((w,c)=>w+('ilI.,:;!|\'`'.includes(c)?.27:'mwMW@%&'.includes(c)?.89:c===' '?.29:/[A-Z]/.test(c)?.69:/[0-9]/.test(c)?.56:.57),0)*size*(bold?1.04:1);}
+ function wrap(v,max,size){const str=text(v)||'-';const lines=[];let current='';for(const word of str.split(/\s+/)){if(width(current+(current?' ':'')+word,size)<=max){current+=(current?' ':'')+word;continue;}if(current){lines.push(current);current='';}for(const c of word){if(current&&width(current+c,size)>max){lines.push(current);current='';}current+=c;}}if(current)lines.push(current);return lines.length?lines:['-'];}
+ function rgb(hex){return [1,3,5].map(x=>(parseInt(hex.slice(x,x+2),16)/255).toFixed(3)).join(' ');}
+ function makeReport(spec){
+  const pages=[];let p=[],y=0;const rect=(x,top,w,h,color)=>p.push(`${rgb(color)} rg ${x.toFixed(2)} ${(H-top-h).toFixed(2)} ${w.toFixed(2)} ${h.toFixed(2)} re f`);
+  const rule=(x,top,w,color=line)=>rect(x,top,w,.7,color);
+  function label(v,x,top,size=10,{bold=false,color=ink,right=false}={}){const t=text(v);p.push(`BT /${bold?'F2':'F1'} ${size} Tf ${rgb(color)} rg 1 0 0 1 ${(right?x-width(t,size,bold):x).toFixed(2)} ${(H-top-size).toFixed(2)} Tm (${encode(t)}) Tj ET`);}
+  function para(v,x,top,max,size=9,color=muted){const lines=wrap(v,max,size);lines.forEach((t,i)=>label(t,x,top+i*(size+4),size,{color}));return lines.length*(size+4);}
+  function page(first){p=[];pages.push(p);rect(0,0,W,88,navy);rect(M,24,5,40,amber);label('TRUCKLOAD',M+15,24,18,{bold:true,color:white});label('KNOW BEFORE YOU GO',M+15,49,8,{color:amber,bold:true});label(spec.title,W-M,25,16,{bold:true,color:white,right:true});label(first?'FINANCIAL REPORT':'CONTINUED',W-M,49,8,{color:'#d0dce5',right:true});y=108;
+   if(first){label(spec.subtitle,M,y,12,{bold:true});y+=22;const cards=spec.metrics||[];const gap=8,cols=3,cardW=(CW-gap*(cols-1))/cols;
+    for(let i=0;i<cards.length;i++){const m=cards[i],x=M+(i%cols)*(cardW+gap),ty=y+Math.floor(i/cols)*70;rect(x,ty,cardW,62,m.feature?navy:paper);label(m.label,x+10,ty+9,8,{color:m.feature?'#d0dce5':muted,bold:true});const size=Math.min(19,Math.max(10,Math.floor((cardW-20)/Math.max(1,width(m.value,1,true)))));label(m.value,x+10,ty+25,size,{bold:true,color:m.feature?white:m.negative?red:ink});}
+    y+=Math.ceil(cards.length/cols)*70+8;if(spec.note)y+=para(spec.note,M,y,CW,9)+11;
+   }else{label(spec.subtitle,M,y,10,{color:muted});y+=24;}
+  }
+  function header(){rect(M,y,CW,25,navy);let x=M;for(const c of spec.columns){label(c.label,c.right?x+c.w-7:x+7,y+7,8,{bold:true,color:white,right:c.right});x+=c.w;}y+=25;}
+  page(true);label(spec.tableTitle,M,y,13,{bold:true});y+=23;header();
+  if(!spec.rows.length){label('No records for this report.',M+8,y+9,10,{color:muted});y+=34;}
+  let index=0;
+  for(const row of spec.rows){const cells=spec.columns.map((c,i)=>wrap(row[i],c.w-14,9));let offset=0,max=Math.max(...cells.map(c=>c.length));
+   while(offset<max){const room=Math.floor((TABLE_BOTTOM-y-13)/13);if(room<1||(offset===0&&max>room&&max<=Math.floor((TABLE_BOTTOM-180-13)/13))){page(false);label(spec.tableTitle,M,y,13,{bold:true});y+=23;header();continue;}
+    const take=Math.min(max-offset,room),height=take*13+12;if(index%2===0)rect(M,y,CW,height,paper);let x=M;
+    for(let i=0;i<spec.columns.length;i++){const c=spec.columns[i];cells[i].slice(offset,offset+take).forEach((t,j)=>label(t,c.right?x+c.w-7:x+7,y+6+j*13,9,{right:c.right,color:i===spec.columns.length-1&&t.startsWith('-$')?red:ink}));x+=c.w;}
+    y+=height;rule(M,y,CW);offset+=take;if(offset<max){page(false);label(spec.tableTitle+' (continued)',M,y,13,{bold:true});y+=23;header();}
+   }index++;
+  }
+  const disclaimer=spec.disclaimer||'Prepared from your saved Truckload records. Review against source documents before relying on this report.';
+  if(y+wrap(disclaimer,CW,8).length*12+20>BOTTOM){page(false);}
+  y+=14;para(disclaimer,M,y,CW,8);
+  const date=spec.generated||new Date().toLocaleDateString('en-CA',{year:'numeric',month:'2-digit',day:'2-digit'});pages.forEach((ops,i)=>{p=ops;rule(M,753,CW);label('Truckload | Private financial records',M,763,8,{color:muted});label('Generated '+date,W/2-45,763,8,{color:muted});label(`Page ${i+1} of ${pages.length}`,W-M,763,8,{color:muted,right:true});});
+  // Plain ASCII streams with escaped WinAnsi strings keep the xref byte offsets exact.
+  const objects=['','<< /Type /Catalog /Pages 2 0 R >>','', '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>','<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold /Encoding /WinAnsiEncoding >>'];
+  const refs=[];for(const ops of pages){const pageId=objects.length,streamId=pageId+1,stream=ops.join('\n')+'\n';refs.push(`${pageId} 0 R`);objects.push(`<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${W} ${H}] /Resources << /Font << /F1 3 0 R /F2 4 0 R >> >> /Contents ${streamId} 0 R >>`,`<< /Length ${stream.length} >>\nstream\n${stream}endstream`);}
+  objects[2]=`<< /Type /Pages /Kids [${refs.join(' ')}] /Count ${refs.length} >>`;
+  const info=objects.length;objects.push(`<< /Title (${encode('Truckload - '+spec.title)}) /Author (Truckload) /Subject (${encode(spec.subtitle)}) /Creator (Truckload Reports) >>`);
+  let pdf='%PDF-1.4\n',offsets=[0];for(let i=1;i<objects.length;i++){offsets.push(pdf.length);pdf+=`${i} 0 obj\n${objects[i]}\nendobj\n`;}const xref=pdf.length;pdf+=`xref\n0 ${objects.length}\n0000000000 65535 f \n`+offsets.slice(1).map(x=>String(x).padStart(10,'0')+' 00000 n \n').join('')+`trailer\n<< /Size ${objects.length} /Root 1 0 R /Info ${info} 0 R >>\nstartxref\n${xref}\n%%EOF\n`;return new TextEncoder().encode(pdf);
+ }
+ const metric=(label,value,feature=false)=>({label,value,feature,negative:value.startsWith('-$')});
+ const tripColumns=[{label:'DATE / REF',w:91},{label:'ROUTE / BROKER',w:170},{label:'STATUS',w:72},{label:'PAY',w:69,right:true},{label:'COSTS',w:69,right:true},{label:'EARNINGS',w:69,right:true}];
+ const tripRow=(r,t,status)=>[[(r.date||'Date unknown'),t.loadNumber?'#'+t.loadNumber:''].filter(Boolean).join('  '),[`${t.origin||'Pickup not entered'} to ${t.destination||'Delivery not entered'}`,t.broker].filter(Boolean).join(' | '),status,usd(r.pay),usd(r.cost),usd(r.net)];
+ function earnings(w){return makeReport({title:'Earnings report',subtitle:`Period: ${w.start} to ${w.end}`,metrics:[metric('GROSS LOAD PAY',usd(w.gross),true),metric('TRIP EXPENSES',usd(w.expenses)),metric(w.estimated?'ESTIMATED NET EARNINGS':'NET EARNINGS',usd(w.net),true),metric('BUSINESS COSTS',usd(w.business)),metric('TRIP EARNINGS',usd(w.earnings)),metric('COMPLETED / ESTIMATED',`${w.completed} / ${w.estimated}`)],note:w.missing?`${w.missing} load(s) have missing costs. Total trip expenses and net earnings are unavailable until costs are entered.`:w.estimated?'Includes estimated and completed loads. Finalize trip costs to confirm actual earnings.':'Includes recorded completed loads and business costs for the selected period.',tableTitle:'Load earnings detail',columns:tripColumns,rows:w.rows.map(r=>tripRow(r,r.trip,r.final?'Actual':r.cost===null?'Needs costs':'Estimate')),disclaimer:'Amounts in USD. Net earnings are after recorded trip and business costs, before income tax. Load pay and estimates are not proof of payment. Review source documents.'});}
+ function trips(saved,TripCore,isApproved=t=>t.approved===true){const rows=saved.map(t=>{let a;try{a=TripCore.actual(t.actual)}catch{}const r={date:TripCore.reportingDate(t),pay:a?a.pay:t.pay,cost:a?a.cost:t.cost,net:a?a.net:t.net};return {r,t,a};}).sort((a,b)=>b.r.date.localeCompare(a.r.date));const done=rows.filter(x=>x.a).length;return makeReport({title:'Saved trips report',subtitle:'All saved trips and loads',metrics:[metric('TOTAL LOADS',String(rows.length),true),metric('COMPLETED',String(done)),metric('NOT FINALIZED',String(rows.length-done))],note:'Completed rows show actual trip figures; other rows show estimates when available. Business costs are not included.',tableTitle:'Trip detail',columns:tripColumns,rows:rows.map(({r,t,a})=>tripRow(r,t,a?'Completed':r.cost==null?'Needs costs':isApproved(t)?'Approved':'Estimate')),disclaimer:'Amounts in USD. These figures are based on saved trips and estimate assumptions. Approved loads are not proof of payment.'});}
+ function fuel(transactions,FuelCore){const d=FuelCore.totals(transactions.filter(t=>t.product!=='DEF')),f=FuelCore.totals(transactions.filter(t=>t.product==='DEF'));return makeReport({title:'Fuel & DEF report',subtitle:'All saved fuel purchases',metrics:[metric('TOTAL PURCHASES',usd(d.total+f.total),true),metric('DIESEL COST',usd(d.total)),metric('DEF COST',usd(f.total)),metric('DIESEL GALLONS',num(d.gallons)),metric('DEF GALLONS',num(f.gallons)),metric('AVG DIESEL PRICE/GAL',d.gallons?usd(d.price):'N/A')],note:`${transactions.length} recorded purchases. Average diesel price is weighted by gallons; it is not a live quote.`,tableTitle:'Purchase detail',columns:[{label:'DATE',w:72},{label:'STATION / PROVIDER / REF',w:202},{label:'PRODUCT',w:66},{label:'GALLONS',w:64,right:true},{label:'PRICE/GAL',w:66,right:true},{label:'TOTAL',w:70,right:true}],rows:[...transactions].sort((a,b)=>String(b.date).localeCompare(String(a.date))).map(t=>[t.date,[t.station,t.provider,t.transactionId].filter(Boolean).join(' | '),t.product||'Diesel',num(t.gallons),numeric(t.price)?'$'+num(t.price,4):'N/A',usd(t.total)]),disclaimer:'Amounts in USD; quantities in US gallons. Fuel purchases may differ from diesel consumed on a trip. Verify against original receipts.'});}
+ function download(name,bytes){const url=URL.createObjectURL(new Blob([bytes],{type:'application/pdf'}));const a=document.createElement('a');a.href=url;a.download=name;document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),30000);}
+ return {makeReport,earnings,trips,fuel,download};
+});
