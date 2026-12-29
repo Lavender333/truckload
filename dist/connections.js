@@ -50,11 +50,21 @@ function renderDashboard(){
  const allocation=Math.max(w.gross,w.expenses+w.business);
  const tripShare=allocation>0?w.expenses/allocation*100:0;
  const businessShare=allocation>0?w.business/allocation*100:0;
+ const fuel=w.rows.reduce((sum,t)=>sum+t.actual.fuel,0),def=w.rows.reduce((sum,t)=>sum+t.actual.defCost,0);
  const metric=(label,value,detail,icon,tone='')=>`<div class="overview-metric ${tone}"><span class="metric-icon ${icon}" aria-hidden="true"></span><small>${label}</small><strong>${value}</strong><span class="metric-detail">${detail}</span></div>`;
- $('dashboardTotals').innerHTML=`<div class="earnings-hero"><div class="earnings-hero-content"><span class="hero-label">Net earnings</span><strong class="hero-amount ${w.net<0?'hero-loss':''}">${money(w.net)}</strong><span class="hero-sub">After trip expenses and business costs</span></div><div class="hero-gross"><small>Gross earnings</small><b>${money(w.gross)}</b></div></div>
- <div class="overview-grid">${metric('Profit margin',margin,'Net / gross','metric-trend',w.net<0?'metric-loss':'metric-profit')}${metric('Gross per mile',miles?money(w.gross/miles):'—',miles?miles.toLocaleString()+' estimated total miles':'No complete mileage data','metric-route')}${metric('Trip expenses',money(w.expenses),'Finalized trip costs','metric-expense')}${metric('Business costs',money(w.business),'Allocated + recorded costs','metric-business')}</div>
+ const recent=saved.map(s=>{let actual;try{actual=TripCore.actual(s.actual)}catch{}return {s,actual,date:actual?.completedAt||String(s.date||'').slice(0,10)}}).sort((a,b)=>b.date.localeCompare(a.date)).slice(0,5);
+ const recentRows=recent.map(({s,actual,date})=>{
+  const status=actual?'Completed':s.lumperPending||s.actual?'Expenses pending':'Estimate';
+  const statusClass=actual?'completed':s.lumperPending||s.actual?'pending':'estimate';
+  const pay=actual?actual.pay:s.pay;
+  return `<article class="recent-row"><div class="recent-info"><b>${esc(s.origin)} → ${esc(s.destination)}</b><small>${esc(s.loadNumber?'#'+s.loadNumber:'No load number')}${s.broker?' · '+esc(s.broker):''}</small><small>${esc(actual?'Completed '+date:date?'Saved '+date:'Date not recorded')}</small></div><div class="recent-value"><strong>${Number.isFinite(pay)?money(pay):'—'}</strong><small>${actual?'Final load pay':'Estimated pay'}</small><span class="trip-status ${statusClass}">${status}</span></div></article>`;
+ }).join('')||'<p class="empty-state">No saved trips yet. Calculate and save a load to get started.</p>';
+ $('dashboardTotals').innerHTML=`<div class="earnings-hero"><div class="earnings-hero-content"><span class="hero-label">${w.days.length===7?'Weekly gross':'Gross earnings'}</span><strong class="hero-amount">${money(w.gross)}</strong><div class="hero-net"><small>Net earnings</small><b class="${w.net<0?'hero-loss':''}">${money(w.net)}</b></div><span class="hero-sub">After trip and business costs</span></div></div>
+ <div class="overview-grid">${metric('Gross per mile',miles?money(w.gross/miles):'—',miles?miles.toLocaleString()+' estimated total miles':'No complete mileage data','metric-route')}${metric('Diesel cost',money(fuel),money(def)+' DEF separately','metric-fuel')}${metric('Profit margin',margin,money(w.net)+' net earnings','metric-trend',w.net<0?'metric-loss':'metric-profit')}${metric('Trips to finalize',String(w.pending),'All saved trips · all dates','metric-clock')}</div>
+ <section class="recent-trips" aria-labelledby="recentTripsTitle"><div class="recent-header"><h2 id="recentTripsTitle">Recent trips</h2><button type="button" class="text-button" id="dashboardViewTrips">View all</button></div>${recentRows}</section>
  <div class="card cost-card"><h2>Where the money goes</h2>${allocation>0?`<div class="cost-bar" aria-label="Expense and earnings allocation"><span class="cost-trip" style="width:${tripShare}%"></span><span class="cost-business" style="width:${businessShare}%"></span><span class="cost-net" style="width:${Math.max(0,100-tripShare-businessShare)}%"></span></div>`:'<p class="hint">No earnings or costs recorded for this period.</p>'}<div class="cost-legend"><span><i class="cost-trip"></i>Trip expenses <b>${money(w.expenses)}</b></span><span><i class="cost-business"></i>Business costs <b>${money(w.business)}</b></span><span><i class="cost-net"></i>Net earnings <b>${money(w.net)}</b></span></div>${w.net<0?'<p class="hint">Costs exceed gross earnings.</p>':''}</div>
  <div class="card dashboard-pending"><span class="metric-icon metric-clock" aria-hidden="true"></span><div><b>${w.pending} saved trips are not finalized</b><small>Excluded from earnings across all dates.${budgets.some(b=>b.from<=w.end)?'':' No business cost budget applies yet.'}</small></div></div>`;
+ $('dashboardViewTrips').onclick=()=>tab('saved');
  $('dashboardTrips').innerHTML=w.rows.map(s=>`<div class="completed-row"><div><b>${esc(s.origin)} → ${esc(s.destination)}</b><small>${esc(s.actual.completedAt)} · ${esc(s.loadNumber||'No load number')}</small></div><strong class="${TripCore.actual(s.actual).net<0?'negative-value':'positive-value'}">${money(TripCore.actual(s.actual).net)}</strong></div>`).join('')||'<p class="empty-state">No completed trips in this date range.</p>';
 }
 $('weekDate').onchange=renderDashboard;$('endDate').onchange=renderDashboard;
@@ -93,3 +103,6 @@ function shiftReportingRange(direction){
 }
 if($('previousRange'))$('previousRange').onclick=()=>shiftReportingRange(-1);
 if($('nextRange'))$('nextRange').onclick=()=>shiftReportingRange(1);
+
+// The dashboard is the home screen; calculate remains a single tap away.
+if(!$('dashboard').hidden)renderDashboard();

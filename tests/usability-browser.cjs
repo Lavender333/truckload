@@ -14,6 +14,8 @@ const server=createServer(async(req,res)=>{try{const url=new URL(req.url,'http:/
  const errors=[];page.on('pageerror',e=>errors.push(e.message));
  await page.route('**/*',r=>r.request().url().startsWith(origin+'/')?r.continue():r.abort());
  await page.goto(origin);
+ assert(await page.locator('#dashboard').isVisible());
+ await page.locator('nav [data-tab=plan]').click();
  assert.equal(await page.locator('#result').isVisible(),false);
  assert.equal(await page.locator('#loadDetails').evaluate(e=>e.open),false);
  assert.equal(await page.locator('#target').isVisible(),false);
@@ -110,3 +112,4 @@ const server=createServer(async(req,res)=>{try{const url=new URL(req.url,'http:/
  console.log('PASS: scan/manual choice, optional fields, live profit/mile/day, loss, invalid recovery, duplicate save prevention, seven widths and two themes, mobile nav, account-only controls, reduced motion, timed save feedback and synthetic scan failure/retry.');
  }finally{await browser.close();server.close();}
 })().catch(e=>{console.error(e);server.close();process.exitCode=1});
+

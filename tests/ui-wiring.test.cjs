@@ -79,3 +79,17 @@ nodes.transactionList.querySelectorAll=()=>fuelRows;
 nodes.fuelSearch.value='';nodes.fuelFilter.value='DEF';nodes.fuelFilter.onchange();assert.equal(fuelRows[0].hidden,true);assert.equal(fuelRows[1].hidden,false);
 nodes.fuelSearch.value='missing';nodes.fuelSearch.oninput();assert.equal(nodes.fuelNoMatches.hidden,false);
 console.log('PASS: reporting range navigation, earnings visualization, trip and fuel filtering.');
+
+// Dashboard is the initial page and the calculator remains directly accessible.
+assert.match(html,/<nav[^>]*><button type="button" data-tab="dashboard" class="active"/);
+assert.match(html,/<section id="dashboard" class="page">/);
+assert.match(html,/<section id="plan" class="page" hidden>/);
+assert.match(nodes.dashboardTotals.innerHTML,/Weekly gross/);
+assert.match(nodes.dashboardTotals.innerHTML,/Diesel cost/);
+assert.match(nodes.dashboardTotals.innerHTML,/Recent trips/);
+assert.match(nodes.dashboardTotals.innerHTML,/Atlanta.*Orlando/);
+assert.match(nodes.dashboardTotals.innerHTML,/Completed/);
+assert.match(nodes.dashboardTotals.innerHTML,/Final load pay/);
+assert.match(nodes.dashboardTotals.innerHTML,/Trips to finalize/);
+nodes.savedList.querySelectorAll=()=>[];ctx.document.querySelectorAll=sel=>sel==='.page'?[nodes.plan,nodes.saved,nodes.dashboard]:[];nodes.dashboardViewTrips.onclick();assert.equal(nodes.saved.hidden,false);
+console.log('PASS: dashboard home, real recent trips, fuel card and navigation.');

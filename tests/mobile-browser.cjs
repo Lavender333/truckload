@@ -8,6 +8,7 @@ for(const engine of [chromium,webkit]){
  assert.equal(await page.evaluate(()=>!!window.__truckloadGtmLoaded),false);
  await page.click('nav [data-tab=account]');await page.click('#analyticsPreferences');await page.click('#analyticsDecline');await page.evaluate(()=>tab('plan'));
  await page.reload();
+ await page.click('nav [data-tab=plan]');
  assert.equal(await page.evaluate(()=>localStorage.getItem('truckload-analytics-consent-v1')),'denied');
  assert.equal(await page.evaluate(()=>!!window.__truckloadGtmLoaded),false);
  await page.fill('#origin','Atlanta');await page.fill('#destination','Orlando');await page.fill('#pay','2000');await page.fill('#miles','400');await page.click('#tripForm button[type="submit"]');await page.click('#saveTrip');
@@ -56,3 +57,4 @@ for(const engine of [chromium,webkit]){
  await browser.close();
 }
 })().catch(e=>{console.error(e);process.exit(1)});
+

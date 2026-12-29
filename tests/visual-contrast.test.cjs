@@ -33,7 +33,7 @@ test('field outline contrasts with interior and surrounding backgrounds',()=>{
 });
 test('modern navigation retains readable text, meaningful icons, and the same destinations',()=>{
  const html=fs.readFileSync('dist/index.html','utf8');
- for(const [id,icon,label] of [['plan','calculate','Calculate'],['saved','trips','Trips'],['dashboard','earnings','Earnings'],['connections','fuel','Fuel'],['account','account','Account']]){
+ for(const [id,icon,label] of [['plan','calculate','Calculate'],['saved','trips','Trips'],['dashboard','earnings','Dashboard'],['connections','fuel','Fuel'],['account','account','Account']]){
   assert.match(html,new RegExp('data-tab="'+id+'"[^>]*><span aria-hidden="true" class="nav-icon nav-'+icon+'"></span>'));
   assert.ok(html.includes('<span class="mobile-label">'+label+'</span>'));
  }
@@ -49,3 +49,4 @@ test('modern navigation retains readable text, meaningful icons, and the same de
  for(const [fg,bg] of [['edf3f8','1c2934'],['c1ced9','1c2934'],['b2c2cf','14212c'],['ffcb67','4a3820'],['fff0d2','3d3020']])assert.ok(ratio(fg,bg)>=4.5,'dark appearance text contrast');
  assert.ok(ratio('8295a4','14212c')>=3,'dark field border contrast');
 });
+
