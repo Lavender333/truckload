@@ -8,5 +8,26 @@
  function week(s){const start=date(s);start.setUTCDate(start.getUTCDate()-(start.getUTCDay()+6)%7);const days=Array.from({length:7},(_,i)=>new Date(+start+i*86400000).toISOString().slice(0,10));return {start:days[0],end:days[6],days};}
  function budgetFor(days,budgets){return days.reduce((sum,s)=>{const b=budgets.filter(b=>b.from<=s).sort((a,b)=>b.from.localeCompare(a.from))[0];if(!b)return sum;const d=date(s),count=new Date(Date.UTC(d.getUTCFullYear(),d.getUTCMonth()+1,0)).getUTCDate();return sum+['insurance','truckNote','tags','other','fees','maintenance','repairs','meals'].reduce((n,k)=>n+number(b[k]??0,k),0)/count;},0);}
  function weekly(trips,budgets,s,end){let w=week(s);if(end){const start=date(s),finish=date(end);if(finish<start)throw Error("End date must be on or after start date.");const count=(finish-start)/86400000+1;if(count>3660)throw Error("Choose a range of 10 years or less.");w={start:s,end,days:Array.from({length:count},(_,i)=>new Date(+start+i*86400000).toISOString().slice(0,10))};}const completed=trips.filter(t=>{try{actual(t.actual);return true}catch{return false}}),rows=completed.filter(t=>t.actual.completedAt>=w.start&&t.actual.completedAt<=w.end),gross=rows.reduce((n,t)=>n+t.actual.pay,0),expenses=rows.reduce((n,t)=>n+actual(t.actual).cost,0),business=budgetFor(w.days,budgets);return {...w,rows,pending:trips.length-completed.length,gross,expenses,business,earnings:gross-expenses,net:gross-expenses-business};}
- return {estimate,actual,lumper,week,weekly,budgetFor,date};
+ // Use delivery/appointment dates for scanned loads, and the saved date only when no trip date exists.
+ function reportingDate(t){
+  let a;try{a=actual(t.actual)}catch{}
+  for(const value of [a?.completedAt,t.deliveredDate,t.deliveryAt,t.scanDate,t.shipDate,t.pickupAt,t.date]){
+   const d=typeof value==='string'?value.slice(0,10):'';try{date(d);return d}catch{}
+  }
+  return '';
+ }
+ function dashboard(trips,budgets,s,end){
+  const w=weekly(trips,budgets,s,end);
+  const rows=trips.map(t=>{
+   let final;try{final=actual(t.actual)}catch{}
+   const d=reportingDate(t),pay=final?final.pay:t.pay;
+   if(!d||d<w.start||d>w.end||!Number.isFinite(pay)||pay<0)return null;
+   const cost=final?final.cost:Number.isFinite(t.cost)&&t.cost>=0?t.cost:null;
+   return {trip:t,date:d,final:!!final,pay,cost,net:cost===null?null:pay-cost,fuel:final?final.fuel:Number.isFinite(t.fuel)?t.fuel:null,def:final?final.defCost:Number.isFinite(t.defCost)?t.defCost:null,miles:Number.isFinite(t.miles)&&t.miles>0?t.miles:null};
+  }).filter(Boolean).sort((a,b)=>b.date.localeCompare(a.date));
+  const gross=rows.reduce((n,r)=>n+r.pay,0),missing=rows.filter(r=>r.cost===null).length;
+  const expenses=missing?null:rows.reduce((n,r)=>n+r.cost,0),estimated=rows.filter(r=>!r.final).length;
+  return {...w,rows,gross,expenses,estimated,missing,completed:rows.length-estimated,earnings:expenses===null?null:gross-expenses,net:expenses===null?null:gross-expenses-w.business};
+ }
+ return {estimate,actual,lumper,week,weekly,budgetFor,date,reportingDate,dashboard};
 });

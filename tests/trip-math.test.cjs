@@ -9,3 +9,19 @@ assert.deepEqual(T.week('2026-10-18').days,['2026-10-12','2026-10-13','2026-10-1
 const budgets=[{from:'2026-10-01',insurance:310,truckNote:0,tags:0,other:0},{from:'2026-10-15',insurance:620,truckNote:0,tags:0,other:0}];const week=T.weekly([{actual:a},{actual:{pay:200,fuel:50,other:20}},{pay:100},{actual:{...a,completedAt:'2026-10-19'}}],budgets,'2026-10-18');assert.equal(week.rows.length,1);assert.equal(week.pending,2);assert.equal(week.business,110);assert.equal(week.net,1312);assert.equal(T.budgetFor(['2026-09-30'],budgets),0);assert.equal(T.budgetFor(['2024-02-29'],[{from:'2024-02-01',insurance:290,truckNote:0,tags:0,other:0}]),10);
 const extracted=require('../dist/ratecon-core.js').suggest('Total carrier pay: $2,350.00\nLoaded miles: 480');const result=T.estimate({...t,pay:extracted.pay,miles:extracted.miles,deadhead:20},{...p,mpg:5,driver:.5});assert.equal(result.gallons,100);assert.equal(result.cost,1265.5);assert.equal(result.net,1084.5);
 console.log('PASS: trip costs, no removed reserves, 50 target/break-even scenarios, lumper payers/reimbursements, final expenses, weekly boundaries, effective budgets, leap year and extracted fields.');
+
+
+{
+ const T=require('../dist/trip-core.js');
+ const pending={id:'pending',pay:1000,cost:300,net:700,fuel:100,defCost:0,miles:200,deliveredDate:'2026-12-16',date:'2026-12-28T12:00:00Z',approved:true};
+ const complete={...pending,id:'completed',pay:900,cost:200,actual:{completedAt:'2026-12-17',pay:1200,fuel:200,fuelGallons:40,defGallons:0,defCost:0,tolls:0,scale:0,reefer:0,parking:0,other:100,lumper:0,lumperPayer:'none',lumperDeduct:false}};
+ const future={...pending,id:'future',deliveredDate:'2026-12-29'};
+ const w=T.dashboard([pending,complete,future],[{from:'2026-12-01',insurance:310}], '2026-12-14','2026-12-20');
+ assert.equal(w.gross,2200);assert.equal(w.expenses,600);assert.equal(w.business,70);assert.equal(w.net,1530);
+ assert.equal(w.estimated,1);assert.equal(w.completed,1);assert.equal(w.rows.length,2);
+ assert.equal(T.weekly([pending,complete,future],[],'2026-12-14').gross,1200);
+ const incomplete={...pending,id:'incomplete',pay:400,cost:null,net:null,miles:null};
+ const unknown=T.dashboard([pending,incomplete],[],'2026-12-14');
+ assert.equal(unknown.gross,1400);assert.equal(unknown.net,null);assert.equal(unknown.missing,1);
+ console.log('PASS: dashboard uses scanned trip dates, includes estimates, substitutes actual costs, allocates business cost once, avoids false net with missing cost.');
+}

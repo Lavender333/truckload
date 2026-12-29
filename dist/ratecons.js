@@ -77,7 +77,7 @@ async function readSavedDoc(doc,forceOCR=false){
  saved=imported.next;
  // Select the first recognized load, and remember its saved trip so edits update rather than create a duplicate.
  showRatecon(updated);
- if(imported.ids.length){markFormSaved($('tripForm'));renderDashboard();if(!$('saved').hidden)renderSaved();}
+ if(imported.ids.length){markFormSaved($('tripForm'));focusLoadRange(saved.filter(t=>imported.ids.includes(t.id)));renderDashboard();if(!$('saved').hidden)renderSaved();}
  else markFormChanged($('tripForm'));
  const count=imported.added.length,existing=imported.ids.length-count;
  $('rateconStatus').textContent=imported.ids.length?'Document read. '+count+' load'+(count===1?'':'s')+' automatically saved'+(existing?' · '+existing+' already saved':'')+'. Dashboard updated. Review the route and missing expenses.':'Document read, but no complete route and rate could be safely saved. Review or enter missing details.';

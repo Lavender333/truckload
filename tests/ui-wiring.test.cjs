@@ -105,3 +105,14 @@ nodes.pay.value='2900';vm.runInContext('calculate()',ctx);nodes.saveTrip.onclick
 assert.equal(vm.runInContext('saved.length',ctx),before);
 assert.equal(vm.runInContext("saved[0].id",ctx),'approved-test');
 assert.equal(vm.runInContext("saved[0].pay",ctx),2900);
+
+// Importing historical loads focuses their reporting week and immediately totals their rates/costs.
+vm.runInContext("saved=[{id:'history-a',origin:'Cleveland, OH',destination:'Detroit, MI',pay:1000,cost:300,fuel:100,defCost:0,miles:200,deliveredDate:'2026-12-16',approved:true,importedFromScan:true},{id:'history-b',origin:'Akron, OH',destination:'Pittsburgh, PA',pay:1500,cost:500,fuel:200,defCost:0,miles:300,deliveredDate:'2026-12-17',approved:true,importedFromScan:true}];budgets=[];businessExpenses=[];focusLoadRange(saved);renderDashboard()",ctx);
+assert.equal(nodes.weekDate.value,'2026-12-14');
+assert.equal(nodes.endDate.value,'2026-12-20');
+assert.match(nodes.dashboardTotals.innerHTML,/\$2,500\.00/);
+assert.match(nodes.dashboardTotals.innerHTML,/Estimated net earnings/);
+assert.match(nodes.dashboardTotals.innerHTML,/\$1,700\.00/);
+assert.match(nodes.dashboardTrips.innerHTML,/Cleveland/);
+vm.runInContext("saved[0].cost=null;renderDashboard()",ctx);
+assert.match(nodes.dashboardTotals.innerHTML,/Add missing mileage\/costs to estimate net/);
