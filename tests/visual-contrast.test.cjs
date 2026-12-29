@@ -38,7 +38,7 @@ test('modern navigation retains readable text, meaningful icons, and the same de
   assert.ok(html.includes('<span class="mobile-label">'+label+'</span>'));
  }
  assert.doesNotMatch(html,/id="moreNavigation"|id="extraNavigation"/);
- assert.match(html,/data-go="settings"/);assert.match(html,/data-go="business"/);
+ assert.match(html,/data-go="settings"/);assert.match(fs.readFileSync('dist/connections.js','utf8'),/data-go="business"/);
  assert.match(css,/grid-template-columns:repeat\(5,minmax\(0,1fr\)\)/);
  assert.match(css,/nav>button\{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:5px;font-size:\.8125rem;min-height:60px/);
  assert.ok(ratio('52616d','ffffff')>=4.5,'inactive bottom navigation');

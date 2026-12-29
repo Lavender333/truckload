@@ -8,7 +8,7 @@ const data=new Map(),ctx={document:{getElementById(id){assert.ok(nodes[id],'Miss
 for(const file of ['trip-core.js','fuel-core.js','app.js','connections.js'])vm.runInContext(fs.readFileSync('dist/'+file,'utf8'),ctx,{filename:file});
 assert.equal(nodes.result.hidden,true,'No empty estimate card on initial load');
 Object.assign(nodes.origin,{value:'Atlanta'});nodes.destination.value='Orlando';nodes.pay.value='2200';nodes.miles.value='700';nodes.deadhead.value='50';nodes.days.value='2';nodes.lumperPayer.value='unknown';
-vm.runInContext('calculate()',ctx);assert.equal(nodes.result.hidden,false,'Estimate card appears when calculated');assert.match(nodes.result.innerHTML,/ESTIMATED PROFIT/);assert.match(nodes.result.innerHTML,/<details class="result-breakdown"><summary>Trip expense breakdown/);assert.match(nodes.result.innerHTML,/Lumper cost or payer is pending/);assert.doesNotMatch(nodes.result.innerHTML,/Maintenance reserve|Fixed overhead|BEFORE INCOME TAX/);nodes.saveTrip.onclick();nodes.saveTrip.onclick();assert.equal(JSON.parse(data.get('sagi-trips')).length,1);assert.equal(nodes.saveTrip.disabled,true);assert.equal(nodes.viewSavedEstimate.hidden,false);vm.runInContext("tab('saved');tab('dashboard');tab('business')",ctx);assert.match(nodes.dashboardTotals.innerHTML,/1 saved trips are not finalized/);assert.match(nodes.savedList.innerHTML,/Final lumper cost/);assert.doesNotMatch(nodes.savedList.innerHTML,/Expenses Pending/);assert.match(nodes.savedList.innerHTML,/Complete Trip &amp; Enter Actual Expenses/);assert.match(nodes.savedList.innerHTML,/trip-status estimate/);assert.match(nodes.result.innerHTML,/Profit/);
+vm.runInContext('calculate()',ctx);assert.equal(nodes.result.hidden,false,'Estimate card appears when calculated');assert.match(nodes.result.innerHTML,/ESTIMATED PROFIT/);assert.match(nodes.result.innerHTML,/<details class="result-breakdown"><summary>Trip expense breakdown/);assert.match(nodes.result.innerHTML,/Lumper cost or payer is pending/);assert.doesNotMatch(nodes.result.innerHTML,/Maintenance reserve|Fixed overhead|BEFORE INCOME TAX/);nodes.saveTrip.onclick();nodes.saveTrip.onclick();assert.equal(JSON.parse(data.get('sagi-trips')).length,1);assert.equal(nodes.saveTrip.disabled,true);assert.equal(nodes.viewSavedEstimate.hidden,false);vm.runInContext("tab('saved');tab('dashboard');tab('business')",ctx);assert.match(nodes.dashboardTotals.innerHTML,/1 saved trips are not finalized/);assert.match(nodes.savedList.innerHTML,/Final lumper cost/);assert.doesNotMatch(nodes.savedList.innerHTML,/Expenses Pending/);assert.match(nodes.savedList.innerHTML,/Complete trip/);assert.match(nodes.savedList.innerHTML,/trip-status estimate/);assert.match(nodes.result.innerHTML,/Profit/);
 nodes.purchaseGallons.value='10';nodes.purchaseTotal.value='40';nodes.purchaseProduct.value='DEF';nodes.manualFuelForm.onsubmit({preventDefault(){}});assert.equal(nodes.usePaidPrice.disabled,true);nodes.purchaseGallons.value='100';nodes.purchaseTotal.value='350';nodes.purchaseProduct.value='Diesel';nodes.manualFuelForm.onsubmit({preventDefault(){}});assert.equal(nodes.usePaidPrice.disabled,false);nodes.usePaidPrice.onclick();assert.equal(nodes.price.value,'3.500');assert.match(nodes.fuelTotals.innerHTML,/40.00/);
 nodes.businessFrom.value='2026-10-01';nodes.b_insurance.value='310';nodes.businessForm.onsubmit({preventDefault(){}});nodes.weekDate.value='2026-10-12';nodes.endDate.value='2026-10-18';vm.runInContext('renderDashboard()',ctx);assert.match(nodes.dashboardTotals.innerHTML,/70.00/);
 const html=fs.readFileSync('dist/index.html','utf8');assert.match(html,/<h1>Check numbers first<\/h1><p class="calculate-intro">Enter your load details to estimate profit\.<\/p>/);assert.equal((html.match(/Enter your load details to estimate profit\./g)||[]).length,1);assert.doesNotMatch(html,/YOUR TRIP AT A GLANCE/);for(const m of html.matchAll(/data-(?:tab|go)="([^"]+)"/g))assert.ok(nodes[m[1]],'Navigation target '+m[1]);assert.doesNotMatch(html,/data-tab="(?:lanes|fuel)"|id="(?:fees|extras)"/);
@@ -116,3 +116,20 @@ assert.match(nodes.dashboardTotals.innerHTML,/\$1,700\.00/);
 assert.match(nodes.dashboardTrips.innerHTML,/Cleveland/);
 vm.runInContext("saved[0].cost=null;renderDashboard()",ctx);
 assert.match(nodes.dashboardTotals.innerHTML,/Add missing mileage\/costs to estimate net/);
+
+// Action hierarchy: retain all export handlers, make capture accessible, and keep clear/delete secondary.
+for(const id of ['exportFuelExcel','exportFuelPDF','exportFuel','exportTripsExcel','exportTripsPDF','export','exportEarningsExcel','exportEarningsPDF','exportWeek']){
+ assert.equal(typeof nodes[id].onclick,'function','Export remains functional: '+id);
+}
+assert.match(html,/id="receiptFile" accept="image\/\*" aria-label="Take or upload a receipt picture"/);
+assert.match(html,/id="businessScanReceipt"[^>]*>.*?Take or upload a picture/);
+assert.ok(html.indexOf('id="exportEarningsExcel"')<html.indexOf('id="dashboardTotals"'));
+assert.match(html,/class="action-menu export-menu"/);
+assert.match(html,/class="danger-action">Clear purchases/);
+assert.match(nodes.savedList.innerHTML,/class="danger-action">Delete trip/);
+let pickerOpened=0;nodes.receiptFile.click=()=>pickerOpened++;
+nodes.businessScanReceipt.onclick();assert.equal(pickerOpened,1);
+let resetCount=0;nodes.tripForm.reset=()=>resetCount++;
+ctx.window.truckloadReading=true;nodes.newLoad.onclick();assert.equal(resetCount,0);
+ctx.window.truckloadReading=false;nodes.newLoad.onclick();assert.equal(resetCount,1);
+assert.equal(ctx.window.activeImportedTripId,null);assert.equal(nodes.result.hidden,true);

@@ -872,3 +872,60 @@ body:not(.account-required) #analyticsPreferences{display:none}
 .file-export-dialog::backdrop{background:#14202c80}
 #fileExportName{font-weight:650;overflow-wrap:anywhere;margin:12px 0}
 .file-export-dialog .actions{margin-top:16px}
+
+/* Mobile-first action hierarchy: primary tasks, compact utilities, separate deletion. */
+button, .action-link, .text-button, .action-menu>summary { min-height:44px; }
+button:focus-visible, a:focus-visible, summary:focus-visible, .scan-photo-action:focus-within {outline:3px solid #c98a26;outline-offset:3px}
+.heading-actions,.period-actions,.entry-actions,.record-actions,.trip-record-actions{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.heading-actions{justify-content:flex-end}
+.heading-actions>.primary{width:auto;min-height:44px;white-space:nowrap}
+.period-actions{justify-content:space-between;margin:8px 0 12px}
+.period-actions .intro{margin:0;flex:1;min-width:0}
+.entry-actions>*{flex:1 1 130px;min-width:0;text-align:center;justify-content:center}
+.entry-actions .action-link,.business-entry .action-link{display:flex;align-items:center;justify-content:center;text-decoration:none}
+.action-menu{position:relative;flex:none;margin:0;padding:0;border:0}
+.action-menu>summary{display:flex;align-items:center;justify-content:center;gap:8px;padding:9px 12px;list-style:none;font-weight:650;cursor:pointer;font-size:.9rem;border:1px solid var(--line);border-radius:10px;background:var(--surface);color:var(--ink)}
+.action-menu>summary::-webkit-details-marker{display:none}
+.action-menu>summary::after{content:'⌄';display:inline-block;position:static;border:none;width:auto;height:auto;font-size:1.1rem;line-height:1;transform:none;margin:0;color:var(--muted)}
+.action-menu[open]>summary::after{transform:rotate(180deg)}
+.action-menu-items{position:absolute;right:0;top:calc(100% + 6px);z-index:15;min-width:174px;max-width:min(260px,87vw);padding:5px;border:1px solid var(--line);border-radius:12px;background:var(--surface);box-shadow:0 6px 24px #12233426}
+.action-menu:not([open])>.action-menu-items{display:none}
+.action-menu-items button{display:flex;width:100%;justify-content:flex-start;text-align:left;background:transparent;border:0;box-shadow:none;color:var(--ink);padding:9px 12px;white-space:normal;font-weight:600;min-height:44px}
+.action-menu-items button:hover{background:var(--paper)}
+.action-menu-items button:disabled{opacity:.45}
+.action-menu-items .danger-action{color:#a12c24}
+html[data-theme="dark"] .action-menu-items .danger-action{color:#ffc2bc}
+.record-menu{margin-left:auto}
+.trip-record-actions>.primary,.trip-record-actions>.secondary-action{flex:1;width:auto}
+.trip-record-actions .document-action{flex:1 1 auto;text-align:left;min-width:0}
+.final-cost-action{display:flex;align-items:center;justify-content:center;min-height:44px;cursor:pointer;border-radius:10px}
+.scan-photo-action{display:flex;position:relative;align-items:center;justify-content:center;gap:12px;width:100%;min-height:72px;border-radius:14px;text-align:left;background:#ffbd49;color:#17232e;font-size:1.05rem;font-weight:750;padding:13px 16px;margin:0 0 12px;cursor:pointer}
+.scan-photo-action span:last-of-type{display:grid;gap:2px}
+.scan-photo-action small{color:#513a17;font-size:.8rem;font-weight:500}
+.scan-photo-action .scan-icon{color:#ffbd45;flex:none}
+.scan-photo-action input[type=file]{position:absolute;inset:0;width:100%;height:100%;margin:0;padding:0;opacity:0;cursor:pointer}
+#receiptScanner[aria-busy=true] .scan-photo-action{opacity:.6;cursor:progress}
+#receiptScanner[aria-busy=true] .scan-photo-action input{cursor:progress}
+#receiptScanner .hint{margin-block:12px}
+.business-entry{display:grid;gap:0}
+#businessExpenseForm,#fuelImport,#manualFuelForm{scroll-margin-top:16px}
+#dashboardBusinessCosts{font-size:.82rem;min-height:44px;padding:8px 10px;white-space:nowrap}
+#cloudSignOut.account-signout{width:100%;margin:12px 0 8px;padding:12px;color:var(--ink);min-height:48px}
+body.account-required #cloudSignOut{display:none!important}
+#receiptReview .entry-actions>.primary{flex:2}
+#receiptReview .entry-actions>.secondary-action{flex:1}
+#receiptReview button[disabled]{opacity:.55}
+@media(max-width:480px){
+ .heading-actions{gap:7px}
+ .heading-actions>.primary{font-size:.88rem;padding:10px 12px}
+ .action-menu>summary{padding-inline:10px}
+ .trip-record-actions .document-action{flex-basis:100%;order:2}
+ .trip-record-actions .record-menu{order:3}
+ .trip-record-actions>.primary,.trip-record-actions>.secondary-action{flex-basis:100%}
+ .cost-card .card-title{align-items:center;gap:8px}
+ .cost-card .card-title h2{font-size:1.04rem}
+}
+@media print{.action-menu,.scan-photo-action,.entry-actions,.heading-actions,.record-actions,.trip-record-actions{display:none!important}}
+/* Keep record menus in the normal flow so deletion is never hidden behind the bottom bar. */
+.record-menu[open] .action-menu-items{position:static;margin-top:6px;box-shadow:none}
+body:not(.account-required) #account:has(#cloudSignedIn[hidden]) #cloudSignOut{display:none}
