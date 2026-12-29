@@ -13,8 +13,49 @@ window.closeTruckloadDocumentStorage=async function(){
  rateconURLs=[];
 };
 function fileURL(doc){const u=URL.createObjectURL(doc.blob);rateconURLs.push(u);return u;}
-function openDocument(doc){const a=document.createElement('a');a.href=fileURL(doc);a.target='_blank';a.rel='noopener';a.click();}
-window.setActiveRatecon=function(id,name){window.activeRateconId=id;if(!id)window.activeImportedTripId=null;$('attachedRatecon').hidden=!id;$('activeRateconLabel').textContent=id?`Attached: ${name||rateconDocs.find(d=>d.id===id)?.name||'Rate confirmation'}`:'PDF or photo · attach it to your estimate';$('detachRatecon').hidden=!id;};$('detachRatecon').onclick=()=>{window.setActiveRatecon(null);markFormChanged($('tripForm'));if(last)calculate();};
+// Open the original in the app, avoiding asynchronous popup blocking on mobile.
+let viewerToken=0,viewerTask=null,viewerPDF=null,viewerPage=1,viewerRender=null,viewerURL=null,viewerBusy=false;
+function closeDocumentViewer(){
+ viewerToken++;if(viewerRender)try{viewerRender.cancel()}catch{} viewerRender=null;
+ if(viewerTask)viewerTask.destroy().catch(()=>{});viewerTask=null;viewerPDF=null;viewerBusy=false;
+ if(viewerURL)URL.revokeObjectURL(viewerURL);viewerURL=null;
+ $('viewerPhoto').removeAttribute('src');$('viewerOpenOriginal').removeAttribute('href');$('viewerDownload').removeAttribute('href');
+ const dialog=$('documentViewer');if(dialog.open){if(dialog.close)dialog.close();else dialog.removeAttribute('open');}
+}
+$('closeDocumentViewer').onclick=closeDocumentViewer;
+$('documentViewer').addEventListener('cancel',e=>{e.preventDefault();closeDocumentViewer()});
+async function renderDocumentPage(token){
+ if(!viewerPDF||viewerBusy||token!==viewerToken)return;
+ viewerBusy=true;const pdf=viewerPDF,pageNumber=viewerPage;
+ $('viewerPrevious').disabled=true;$('viewerNext').disabled=true;
+ $('viewerStatus').textContent='Loading page…';
+ try{const page=await pdf.getPage(pageNumber);if(token!==viewerToken)return;
+ const base=page.getViewport({scale:1}),scale=Math.min(2,1600/Math.max(base.width,base.height)),viewport=page.getViewport({scale});
+ const canvas=$('viewerCanvas');canvas.width=Math.ceil(viewport.width);canvas.height=Math.ceil(viewport.height);
+ const r=page.render({canvasContext:canvas.getContext('2d'),viewport});viewerRender=r;await r.promise;
+ if(token!==viewerToken)return;canvas.hidden=false;$('viewerStatus').textContent='';
+ $('viewerPageNumber').textContent='Page '+pageNumber+' of '+pdf.numPages;$('viewerPagination').hidden=pdf.numPages<2;
+ }catch(e){if(token===viewerToken)$('viewerStatus').textContent='Preview unavailable. Open or download the original using the links above.';}
+ finally{if(token===viewerToken){viewerBusy=false;viewerRender=null;$('viewerPrevious').disabled=viewerPage<=1;$('viewerNext').disabled=viewerPage>=pdf.numPages;}}
+}
+$('viewerPrevious').onclick=()=>{if(viewerPDF&&!viewerBusy&&viewerPage>1){viewerPage--;renderDocumentPage(viewerToken)}};
+$('viewerNext').onclick=()=>{if(viewerPDF&&!viewerBusy&&viewerPage<viewerPDF.numPages){viewerPage++;renderDocumentPage(viewerToken)}};
+async function openDocument(doc){
+ if(!doc?.blob){toast('Original document not found on this device. Upload it again.');return;}
+ closeDocumentViewer();const token=++viewerToken;const dialog=$('documentViewer');
+ viewerURL=URL.createObjectURL(doc.blob);$('documentViewerName').textContent=doc.name;
+ $('viewerOpenOriginal').href=viewerURL;$('viewerDownload').href=viewerURL;$('viewerDownload').download=doc.name;
+ $('viewerCanvas').hidden=true;$('viewerPhoto').hidden=true;$('viewerPagination').hidden=true;$('viewerStatus').textContent='Loading original…';
+ if(dialog.showModal)dialog.showModal();else dialog.setAttribute('open','');
+ if(doc.type.startsWith('image/')){$('viewerPhoto').src=viewerURL;$('viewerPhoto').hidden=false;$('viewerStatus').textContent='';return;}
+ try{const lib=await import('./vendor/pdf.min.mjs');if(token!==viewerToken)return;
+ lib.GlobalWorkerOptions.workerSrc=new URL('./vendor/pdf.worker.min.mjs',document.baseURI).href;
+ const bytes=await doc.blob.arrayBuffer();if(token!==viewerToken)return;
+ viewerTask=lib.getDocument({data:new Uint8Array(bytes),isEvalSupported:false,useSystemFonts:true});
+ const pdf=await viewerTask.promise;if(token!==viewerToken)return;viewerPDF=pdf;viewerPage=1;await renderDocumentPage(token);
+ }catch(e){if(token===viewerToken)$('viewerStatus').textContent='Preview unavailable. Open or download the original using the links above.';}
+}
+window.setActiveRatecon=function(id,name){window.activeRateconId=id;$('attachedRatecon').hidden=!id;$('activeRateconLabel').textContent=id?`Attached: ${name||rateconDocs.find(d=>d.id===id)?.name||'Rate confirmation'}`:'PDF or photo · attach it to your estimate';$('detachRatecon').hidden=!id;};$('detachRatecon').onclick=()=>{window.setActiveRatecon(null);markFormChanged($('tripForm'));if(last)calculate();};
 let readingController=null,failedRatecon=null;
 function clearScanRecovery(){failedRatecon=null;$('rateconRecovery').hidden=true;}
 function scanFailed(message,doc=null){failedRatecon=doc;$('rateconStatus').textContent=message;$('rateconRecovery').hidden=false;}
@@ -32,7 +73,7 @@ async function readSavedDoc(doc,forceOCR=false){
  try{await docOp('readwrite',store=>store.put(updated));showRatecon(updated);updateAssumptions();if(updated.readStatus==='read'){
  const f=updated.fields||{};
  const imported=RateconCore.importTrips(saved,updated,defaults,profile,TripCore.estimate,()=>crypto.randomUUID());
- if(imported.added.length&&!persist('sagi-trips',imported.next))throw Error('Could not save trips on this device.');
+ if(imported.changed&&!persist('sagi-trips',imported.next))throw Error('Could not save trips on this device.');
  saved=imported.next;
  // Select the first recognized load, and remember its saved trip so edits update rather than create a duplicate.
  showRatecon(updated);

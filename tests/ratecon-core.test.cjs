@@ -81,3 +81,15 @@ console.log('PASS: multi-load statements, gross vs driver pay, no summary substi
  assert.equal(R.importTrips(draft.next,{...incompleteDoc,id:'doc4'},a,p,T.estimate,ids).added.length,0);
  assert.equal(R.importTrips([], {...doc,fields:{...first,origin:''}},a,p,T.estimate,ids).added.length,0);
 }
+
+{
+ const R=require('../dist/ratecon-core.js'),T=require('../dist/trip-core.js');
+ const loads=[1,2,3].map(i=>({origin:'Austin, TX',destination:'Dallas, TX',pay:1000*i,miles:200,loadNumber:'T'+i}));
+ const doc={id:'document',fingerprint:'abc',createdAt:'2026-12-28',fields:{documentKind:'settlement',loads}};
+ const assumptions={days:1,deadhead:0,price:3.5,target:1,tolls:0,scale:0,reefer:0,parking:0,defGallons:0,defCost:0,lumper:null,lumperPayer:'unknown',lumperDeduct:false};
+ const profile={mpg:6.5,driver:0,art:0,dispatch:0,factoring:0,driverMode:'mile'};
+ let n=0;const result=R.importTrips([],doc,assumptions,profile,T.estimate,()=>String(++n));
+ assert.equal(result.added.length,3);assert.ok(result.added.every(t=>t.approved&&t.rateconId==='document'));
+ const edited=result.next.map((t,i)=>i===0?{...t,origin:'Edited route',loadNumber:'Edited number'}:t);
+ assert.equal(R.importTrips(edited,doc,assumptions,profile,T.estimate,()=>String(++n)).added.length,0);
+}

@@ -783,3 +783,17 @@ html[data-theme="dark"] .recent-header .text-button{color:#ffca68}
 .settlement-picker label{margin-bottom:8px}
 .settlement-picker select{width:100%;min-height:48px}
 #settlementSelection{font-weight:650;color:var(--muted)}
+
+
+.trip-status.approved{background:#d9f4e5;color:#18553a}
+.document-viewer{width:min(94vw,840px);max-width:94vw;max-height:92dvh;border:1px solid var(--line,#d4dce5);border-radius:20px;padding:16px;color:var(--ink,#17232e);background:var(--surface,#fff);overflow:auto;box-shadow:0 20px 60px #101b3640}
+.document-viewer::backdrop{background:#0c1729aa}
+.document-viewer[open]{display:flex;flex-direction:column;gap:12px}
+.document-viewer-header{display:flex;align-items:flex-start;justify-content:space-between;gap:12px}
+.document-viewer-header h2,.document-viewer-header p{margin:0;overflow-wrap:anywhere}
+.document-viewer-header button{min-width:44px;font-size:24px}
+.document-viewer-actions,.document-viewer-pagination{display:flex;gap:10px;align-items:center;justify-content:space-between;flex-wrap:wrap}
+.document-viewer-actions a{padding:10px 12px;border:1px solid currentColor;border-radius:8px}
+.document-viewer-body{background:#e5e8ef;border-radius:8px;overflow:auto;min-height:60px}
+.document-viewer-body canvas,.document-viewer-body img{display:block;width:100%;height:auto;max-width:100%;margin:0 auto}
+.document-viewer [hidden]{display:none!important}
