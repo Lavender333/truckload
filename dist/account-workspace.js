@@ -2,7 +2,7 @@
 (()=>{
  const $=id=>document.getElementById(id), key='truckload-driver-documents';
  let sync=null,client=null,userId=null,booted=false,documentsPending=0,adoptLegacy=false;
- const scripts=['fuel-core.js','trip-core.js?v=20261228-auto-earnings','app.js?v=20261229-account','navigation.js?v=20261222-motion','motion.js?v=20261222-motion','connections.js?v=20261228-auto-earnings','ratecon-core.js?v=20261228-tripedit','ratecons.js?v=20261229-account','account-privacy.js?v=20261107-requests','launch-tools.js?v=20261108-inbox'];
+ const scripts=['fuel-core.js','trip-core.js?v=20261228-auto-earnings','app.js?v=20261229-account','navigation.js?v=20261222-motion','motion.js?v=20261222-motion','connections.js?v=20261228-auto-earnings','ratecon-core.js?v=20261228-tripedit','ratecons.js?v=20261229-account','account-privacy.js?v=20261107-requests','launch-tools.js?v=20261229-replies'];
  function status(message){$('workspaceStatus').textContent=message;}
  function load(src){return new Promise((resolve,reject)=>{const s=document.createElement('script');s.src=src;s.async=false;s.onload=resolve;s.onerror=()=>reject(Error('App could not load. Refresh to retry.'));document.body.appendChild(s);});}
  function showGate(){document.body.classList.add('account-required');document.querySelectorAll('.page').forEach(p=>p.hidden=p.id!=='account');}
@@ -33,6 +33,7 @@
   await Promise.allSettled([sync.flush()]);
   for(const script of scripts)await load(script);
   booted=true;document.body.classList.remove('account-required');tab('dashboard');
+  window.dispatchEvent(new Event('truckload:workspace-ready'));
   if(adoptLegacy)try{await window.importLegacyTruckloadDocuments?.();}catch{status('Older local documents could not be imported. They are preserved in original device storage.');}
   void window.restoreTruckloadDocuments?.();
   window.addEventListener('online',retry);$('workspaceRetry').onclick=retry;

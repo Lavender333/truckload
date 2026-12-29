@@ -5,9 +5,11 @@ import vm from 'node:vm';
 import {subscriptionPlans,monthlyId,annualId} from '../src/subscription-plans.mjs';
 const source=fs.readFileSync(new URL('../src/cloud-account.js',import.meta.url),'utf8').replace(/^import .*?;\s*/gm,'');
 const html=fs.readFileSync(new URL('../dist/index.html',import.meta.url),'utf8');
-const user={id:'account-1',email:'driver@example.com',is_anonymous:false};
+const defaultUser={id:'account-1',email:'driver@example.com',is_anonymous:false};
+const user=defaultUser;
 const flush=()=>new Promise(resolve=>setImmediate(resolve));
-async function start({ios=true,apple=false,appleResult={status:'cancelled'},initialProfile=null,store=false,environment='Sandbox',purchaseResult={status:'cancelled'},initialSession=false,workspace=false}={}){
+async function start({ios=true,apple=false,appleResult={status:'cancelled'},initialProfile=null,store=false,environment='Sandbox',purchaseResult={status:'cancelled'},initialSession=false,workspace=false,authUser=defaultUser}={}){
+ const user=authUser;
  const nodes=new Map([...html.matchAll(/id="([^"]+)"/g)].map(([,id])=>[id,{
    value:'',textContent:'',hidden:false,disabled:false,checked:false,children:[],
    querySelectorAll:()=>[],setAttribute(){},replaceChildren(){this.children=[];},appendChild(n){this.children.push(n);},append(...n){this.children.push(...n);},focus(){this.focused=true;}
@@ -106,11 +108,11 @@ test('new native users can supply or skip basic contact info; returning customer
  assert.equal(fresh.$('profileDetails').open,true);assert.equal(fresh.$('skipProfileDetails').hidden,false);
  fresh.$('profileFirstName').value='Sample';fresh.$('profileLastName').value='Driver';fresh.$('profilePhone').value='';
  await fresh.submit('profileNameForm');
- const saved=fresh.calls.find(c=>c[0]==='profile')[1];
+ const saved=fresh.calls.filter(c=>c[0]==='profile').at(-1)[1];
  assert.equal(saved.first_name,'Sample');assert.equal(saved.last_name,'Driver');assert.equal(saved.phone,'');assert.equal(saved.contact_details_completed,true);
  assert.equal(fresh.$('profileDetails').open,false);
  const skipped=await start();await signIn(skipped);skipped.$('skipProfileDetails').onclick();await flush();
- assert.equal(skipped.calls.find(c=>c[0]==='profile')[1].contact_details_completed,true);
+ assert.equal(skipped.calls.filter(c=>c[0]==='profile').at(-1)[1].contact_details_completed,true);
  assert.equal(skipped.$('skipProfileDetails').hidden,true);
  const returning=await start({initialProfile:{display_name:'Sample Driver',first_name:'Sample',last_name:'Driver',phone:'',contact_details_completed:true,status:'active'}});await signIn(returning);
  assert.equal(returning.$('profileDetails').open,false);assert.equal(returning.$('profileFirstName').value,'Sample');assert.equal(returning.$('profileSummary').textContent,'Contact information');
@@ -128,7 +130,7 @@ test('optional address can be saved without names, edited, cleared, skipped and 
  await fresh.submit('profileNameForm');
  let saved=fresh.calls.filter(c=>c[0]==='profile').at(-1)[1];assert.equal(saved.address_line1,'123 Test Street');assert.equal(saved.address_city,'Montréal');assert.equal(saved.address_postal_code,'H2X 1Y4');assert.equal(saved.first_name,'');assert.equal(saved.address_country,'');
  fresh.$('profileAddressLine1').value='x'.repeat(151);await fresh.submit('profileNameForm');
- assert.match(fresh.$('cloudStatus').textContent,/150 characters/);assert.equal(fresh.calls.filter(c=>c[0]==='profile').length,1);
+ assert.match(fresh.$('cloudStatus').textContent,/150 characters/);assert.equal(fresh.calls.filter(c=>c[0]==='profile').length,2);
  fresh.$('profileAddressLine1').value='456 Test Street';await fresh.submit('profileNameForm');
  assert.equal(fresh.calls.filter(c=>c[0]==='profile').at(-1)[1].address_line1,'456 Test Street');
  for(const id of ids)fresh.$(id).value='';await fresh.submit('profileNameForm');
@@ -139,7 +141,7 @@ test('optional address can be saved without names, edited, cleared, skipped and 
  saved=returning.calls.filter(c=>c[0]==='profile').at(-1)[1];assert.equal(saved.display_name,'Existing Name');assert.equal(saved.address_city,'New City');
  returning.$('cloudSignOut').onclick();await flush();assert.ok(ids.every(id=>returning.$(id).value===''));assert.equal(returning.$('driverProfile').hidden,true);
  const skipped=await start();await signIn(skipped);skipped.$('profileAddressLine1').value='Unsaved draft';skipped.$('skipProfileDetails').onclick();await flush();
- saved=skipped.calls.find(c=>c[0]==='profile')[1];assert.equal(saved.contact_details_completed,true);assert.ok(columns.every(col=>!(col in saved)));assert.equal(skipped.$('profileAddressLine1').value,'');
+ saved=skipped.calls.filter(c=>c[0]==='profile').at(-1)[1];assert.equal(saved.contact_details_completed,true);assert.ok(columns.every(col=>!(col in saved)));assert.equal(skipped.$('profileAddressLine1').value,'');
 });
 test('web registration keeps address fields hidden until email verification finishes',async()=>{
  const { $,calls,submit }=await start({ios:false});
@@ -186,4 +188,14 @@ test('verified existing web and native sessions restore without requesting anoth
   assert.equal($('cloudSignedIn').hidden,false);
   assert.equal(calls.some(c=>c[0]==='otp'),false);
  }
+});
+
+test('provider names and verified email are automatically saved when supplied; existing edited profiles stay unchanged',async()=>{
+ const social={...defaultUser,user_metadata:{given_name:'Jane',family_name:'Driver',full_name:'Jane Driver'}};
+ const fresh=await start({ios:false,initialSession:true,authUser:social});
+ const profile=fresh.calls.filter(c=>c[0]==='profile').at(-1)[1];assert.equal(profile.first_name,'Jane');assert.equal(profile.last_name,'Driver');assert.equal(profile.contact_details_completed,true);assert.equal(fresh.$('profileEmail').value,social.email);
+ assert.equal(fresh.$('finishProfilePrompt').hidden,true);
+ const edited=await start({ios:false,initialSession:true,authUser:social,initialProfile:{first_name:'Edited',last_name:'Name',display_name:'Edited Name',contact_details_completed:true,status:'active'}});
+ assert.equal(edited.calls.filter(c=>c[0]==='profile').length,0);assert.equal(edited.$('profileFirstName').value,'Edited');
+ const email=await start({ios:false,initialSession:true});assert.equal(email.$('profileEmail').value,defaultUser.email);assert.equal(email.$('finishProfilePrompt').hidden,false);
 });

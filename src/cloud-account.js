@@ -27,7 +27,7 @@ const appleEnabled = configured && capabilities.appleSignIn === true && external
 const subscriptionEnabled = configured && capabilities.subscriptions === true && capabilities.subscriptionSandboxOnly === true;
 const secureSession = isNative;
 let storeReady = false;
-let accountProfile=null,profileLoaded=false;
+let accountProfile=null,profileLoaded=false,nativeProfileName=null;
 // The same optional form is used after verified registration and on returning sign-in.
 const addressFields=[
  ['address_line1','profileAddressLine1',150,'Street address'],
@@ -62,6 +62,7 @@ function render() {
   $('nativeAppleAuth').hidden = !appleEnabled;
   $('nativeEmailBack').hidden = !isNative || !emailExpanded;
   $('webAuthChoices').hidden = isNative;
+  if($('webSignInTitle'))$('webSignInTitle').hidden=isNative;
   if($('webSocial'))$('webSocial').hidden=isNative||(!external.apple&&!external.google);
   for(const provider of ['apple','google'])if($('webOAuth'+provider))$('webOAuth'+provider).hidden=external[provider]!==true;
   $('cloudAuthIntro').hidden = isNative && !emailExpanded;
@@ -88,7 +89,7 @@ function render() {
   $('cloudChooseCreate').setAttribute('aria-pressed',String(authMode==='create'||authMode==='email'));
   $('cloudChooseSignIn').setAttribute('aria-pressed',String(authMode==='signin'));
   $('cloudAuthIntro').textContent=isNative?'Enter your email to receive a sign-in code. We’ll create your account if you’re new.':authMode==='create'||authMode==='email'?'Enter your email to receive a sign-in code. We’ll create your account if you’re new.':authMode==='reset'?'Get an email code to reset your password.':'Sign in to access your Truckload account.';
-  $('cloudIdentity').textContent = user ? 'Signed in as ' + (user.email || 'Apple account') : '';
+  $('cloudIdentity').textContent = user ? 'Signed in as ' + ([accountProfile?.first_name,accountProfile?.last_name].filter(Boolean).join(' ')||user.email||'Apple account') : '';
   $('cloudDeletion').hidden = !user || settingPassword;
   if (!user || settingPassword) { $('cloudDeletion').open = false; $('cloudRequestConfirm').checked = false; $('cloudDeletionStatus').textContent = ''; }
   $('cloudRequestConfirm').disabled = busy || !configured || !user || settingPassword;
@@ -106,11 +107,33 @@ async function currentUser() {
   if (!user || data.user.id !== user.id) throw Error('Account changed. Sign in again before continuing.');
   return data.user;
 }
+// Provider metadata is only a suggested display name; it never grants access.
+function providerNames(account,nativeName){
+ const m=account.user_metadata||{};
+ const clean=v=>typeof v==='string'?v.trim().replace(/[\u0000-\u001f\u007f-\u009f]/g,'').slice(0,60):'';
+ let first=clean(nativeName?.firstName||m.given_name||m.first_name),last=clean(nativeName?.lastName||m.family_name||m.last_name);
+ const full=typeof (m.full_name||m.name)==='string'?(m.full_name||m.name).trim().replace(/[\u0000-\u001f\u007f-\u009f]/g,'').slice(0,120):'';
+ if(!first&&!last&&full.split(/\s+/).length===2)[first,last]=full.split(/\s+/).map(clean);
+ return {first_name:first,last_name:last,display_name:[first,last].filter(Boolean).join(' ')||full};
+}
+function renderProfilePrompt(){
+ const prompt=$('finishProfilePrompt');if(prompt)prompt.hidden=!profileLoaded||accountProfile?.contact_details_completed===true||!!(accountProfile?.first_name&&accountProfile?.last_name);
+}
 async function refreshProfile(){
-  const account=await currentUser();
-  const {data,error}=await client.from('driver_profiles').select(profileFields).eq('user_id',account.id).maybeSingle();
-  if(error)throw Error('Profile status could not be loaded.');
-  accountProfile=data;profileLoaded=true;fillProfile(data);$('profileAddressDetails').open=false;$('profileDetails').open=data?.contact_details_completed!==true;
+ const account=await currentUser();
+ const {data,error}=await client.from('driver_profiles').select(profileFields).eq('user_id',account.id).maybeSingle();
+ if(error)throw Error('Profile status could not be loaded.');
+ accountProfile=data;profileLoaded=true;
+ const suggested=providerNames(account,nativeProfileName);nativeProfileName=null;
+ if(!data){
+  // Auth holds the verified email. A profile row is linked to that immutable user ID.
+  try{await saveProfile({...suggested,contact_details_completed:!!(suggested.first_name&&suggested.last_name)});}catch{/* another device might have created the profile; the next refresh will reconcile */}
+ }else if(!data.contact_details_completed&&!data.first_name&&!data.last_name&&!data.display_name&&suggested.display_name){
+  try{await saveProfile({...suggested,contact_details_completed:!!(suggested.first_name&&suggested.last_name)});}catch{}
+ }
+ fillProfile(accountProfile);$('profileAddressDetails').open=false;$('profileDetails').open=accountProfile?.contact_details_completed!==true;
+ if($('profileEmail'))$('profileEmail').value=account.email||'';
+ renderProfilePrompt();
 }
 async function saveProfile(changes){
   const account=await currentUser();
@@ -119,7 +142,7 @@ async function saveProfile(changes){
     :client.from('driver_profiles').insert({user_id:account.id,...changes});
   const {data,error}=await query.select(profileFields).single();
   if(error||!data)throw Error('Profile changes were not saved. Please try again.');
-  accountProfile=data;fillProfile(data);
+  accountProfile=data;fillProfile(data);renderProfilePrompt();
   window.refreshTruckloadRegistrationCount?.();
 }
 $('profileNameForm').onsubmit=event=>{event.preventDefault();run(async()=>{
@@ -201,6 +224,8 @@ async function reportFailure(kind) {
 }
 async function signedIn(message='Signed in. Loading your account.') {
  pendingEmail='';$('cloudConsent').checked=false;status.textContent=message;
+ if($('supportEmail')){ $('supportEmail').value=user?.email||''; $('supportEmail').defaultValue=user?.email||''; $('supportEmail').readOnly=!!user?.email; }
+ if($('finishProfileAction'))$('finishProfileAction').onclick=()=>{if(typeof window.tab==='function')window.tab('account');$('profileDetails').open=true;$('profileFirstName').focus();};
  accountProfile=null;profileLoaded=false;fillProfile(null);$('profileAddressDetails').open=false;
  // A secondary backup/support outage must not make account creation look unsuccessful.
  const results=await Promise.allSettled([refreshProfile(),refreshBackup(),refreshRequests(),...(subscriptionEnabled?[refreshStore()]:[])]);
@@ -230,6 +255,7 @@ $('cloudSignOut').onclick = () => run(async () => {
   if (error) throw error;
   storeReady=false; $('nativePlans').replaceChildren(); $('nativeSubscriptionStatus').textContent='';
   accountProfile=null;profileLoaded=false;fillProfile(null);$('profileAddressDetails').open=false;$('profileDetails').open=false;
+  if($('profileEmail'))$('profileEmail').value='';nativeProfileName=null;
   user = null; revision = null; settingPassword = false; pendingEmail='';authMode='email';emailExpanded=false;$('cloudEmail').value='';$('cloudCode').value=''; $('cloudSupportUpdates').replaceChildren(); $('cloudRequests').replaceChildren(); $('cloudConsent').checked = false;
   status.textContent = 'Signed out.';
   if(window.TruckloadWorkspace){window.TruckloadWorkspace.showGate();location.reload();}
@@ -286,6 +312,7 @@ async function requestRemoval(scope) {
 $('cloudRequestBackup').onclick=()=>run(()=>requestRemoval('backup'));
 $('cloudRequestAccount').onclick=async()=>{if(busy)return;$('cloudDeletionStatus').textContent='';status.textContent='';await run(()=>requestRemoval('account'));$('cloudDeletionStatus').textContent=status.textContent;};
 $('cloudRequestRefresh').onclick=()=>run(async()=>{await currentUser();await refreshRequests();status.textContent='Request status refreshed.';});
+ if($('viewSupportReplies'))$('viewSupportReplies').onclick=()=>run(async()=>{await currentUser();$('cloudRequestHistory').open=true;$('cloudRequestHistory').scrollIntoView?.({block:'start'});await refreshRequests();status.textContent='Support replies refreshed.';});
 // Apple authorizes identity through its native sheet; Supabase validates token and nonce.
 $('nativeAppleSignIn').onclick = () => run(async () => {
   if (!appleEnabled) return;
@@ -294,7 +321,7 @@ $('nativeAppleSignIn').onclick = () => run(async () => {
   if (result.status !== 'authorized' || !result.token || !result.nonce) throw Error('Apple sign-in was not confirmed.');
   const {data,error} = await client.auth.signInWithIdToken({provider:'apple',token:result.token,nonce:result.nonce});
   if(error || !data.user || data.user.is_anonymous) throw Error('Apple sign-in could not be verified. Try again.');
-  user=data.user; settingPassword=false;
+  user=data.user; settingPassword=false;nativeProfileName={firstName:result.firstName,lastName:result.lastName};
   native.haptic('success'); await signedIn();
 });
 for(const provider of ['apple','google']){
@@ -377,6 +404,7 @@ if (configured) await run(async()=>{
     user=verified.data.user; await signedIn('Signed in. Your saved trips are available.');
   }
 });
+document.body?.classList?.remove('account-checking');
 document.addEventListener('visibilitychange',()=>{if(!document.hidden && subscriptionEnabled && user && !busy)void run(refreshStore);});
 if(subscriptionEnabled && native.onSubscriptionUpdated) {
   void native.onSubscriptionUpdated(()=>{if(user && !busy)void run(refreshStore);}).catch(()=>{});
@@ -384,5 +412,5 @@ if(subscriptionEnabled && native.onSubscriptionUpdated) {
 if (!configured) status.textContent = 'Secure sign-in is temporarily unavailable. Try again shortly.';
 if(client&&window.TruckloadWorkspace){client.auth.onAuthStateChange((event,session)=>{if(user&&(!session||session.user?.id!==user.id)){window.TruckloadWorkspace.showGate();setTimeout(()=>location.reload(),0);}});}
 
-})().catch(()=>{const status=document.getElementById("cloudStatus");if(status)status.textContent="Account service is unavailable. Refresh to retry.";});
+})().catch(()=>{document.body?.classList?.remove('account-checking');const status=document.getElementById("cloudStatus");if(status)status.textContent="Account service is unavailable. Refresh to retry.";});
 

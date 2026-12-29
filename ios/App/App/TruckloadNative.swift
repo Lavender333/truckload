@@ -87,7 +87,7 @@ public class TruckloadNativePlugin: CAPPlugin, CAPBridgedPlugin, ASAuthorization
             guard result == errSecSuccess else { call.reject("Could not securely start sign-in."); return }
             let nonce = bytes.map { String(format: "%02x", $0) }.joined()
             let request = ASAuthorizationAppleIDProvider().createRequest()
-            request.requestedScopes = [.email]
+            request.requestedScopes = [.email, .fullName]
             request.nonce = SHA256.hash(data: Data(nonce.utf8)).map { String(format: "%02x", $0) }.joined()
             let controller = ASAuthorizationController(authorizationRequests: [request])
             self.pending = call; self.nonce = nonce; self.anchor = window; self.controller = controller
@@ -111,7 +111,7 @@ public class TruckloadNativePlugin: CAPPlugin, CAPBridgedPlugin, ASAuthorization
               let data = credential.identityToken, let token = String(data: data, encoding: .utf8) else {
             pending?.reject("Apple did not return a valid identity token."); return
         }
-        call.resolve(["status": "authorized", "token": token, "nonce": nonce])
+        call.resolve(["status": "authorized", "token": token, "nonce": nonce, "firstName": credential.fullName?.givenName ?? "", "lastName": credential.fullName?.familyName ?? ""])
     }
 
     public func authorizationController(controller: ASAuthorizationController, didCompleteWithError error: Error) {
@@ -122,7 +122,7 @@ public class TruckloadNativePlugin: CAPPlugin, CAPBridgedPlugin, ASAuthorization
 
     // Only the Supabase auth session is stored here; the browser never gets a native Keychain API.
     private func sessionQuery(_ call: CAPPluginCall) -> [String: Any]? {
-        guard (appleEnabled || subscriptionsEnabled), let key = call.getString("key"),
+        guard let key = call.getString("key"),
               ["truckload-native-auth-v1", "truckload-native-auth-v1-code-verifier", "truckload-native-auth-v1-user"].contains(key) else {
             call.reject("Session storage is unavailable."); return nil
         }
@@ -280,3 +280,4 @@ private enum TruckloadStore {
         return ["transactions": Array(rows.values), "otherAccount": otherAccount]
     }
 }
+

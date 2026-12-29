@@ -27,10 +27,11 @@
    if(!response.ok)throw new Error('Submission was not accepted.');
    const result=await response.json();
    if(result.success!==true)throw new Error('Submission was not confirmed.');
-   status.textContent='Your question was submitted to Truckload support. Sign in with this email to see updates under Account & privacy.';
+   status.textContent='Message received. Select View support replies to check for updates.';
    form.reset();requestId=null;
   }catch(err){
    status.textContent=err.name==='AbortError'?'The support service did not respond within 12 seconds. Your message is not confirmed. Please try again later.':'We could not confirm submission. Your message is still here. Please try again.';
   }finally{clearTimeout(timeout);button.disabled=false;}
  });
 })();
+

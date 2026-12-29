@@ -48,7 +48,7 @@ test('concurrent device updates never silently overwrite newer server records',a
 });
 test('login gate loads no calculator or trip scripts until workspace hydration',()=>{
  const fs=require('node:fs'),html=fs.readFileSync('dist/index.html','utf8'),ws=fs.readFileSync('dist/account-workspace.js','utf8');
- assert.match(html,/<body class="account-required">/);assert.match(html,/<section id="dashboard" class="page" hidden>/);
+ assert.match(html,/<body class="account-required account-checking">/);assert.match(html,/<section id="dashboard" class="page" hidden>/);
  assert.doesNotMatch(html,/<script src="app\.js/);assert.doesNotMatch(html,/<script src="ratecons\.js/);
  assert(ws.indexOf('await sync.hydrate()')<ws.indexOf('for(const script of scripts)await load(script)'));
 });

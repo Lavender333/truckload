@@ -809,3 +809,21 @@ body.account-required #cloudAccount{margin:0 auto;}
 body:not(.account-required) #workspaceStatus{font-weight:600}
 
 #webSocial[hidden]{display:none!important}
+
+/* Optional analytics, without blocking sign-in or the dashboard. */
+.analytics-prompt{margin:0 0 14px;padding:16px 18px;border:1px solid var(--border,#dce1e8);border-radius:18px}
+.analytics-prompt h2{font-size:1.1rem;margin:0 0 6px}
+.analytics-prompt p{margin:0 0 10px;line-height:1.5}
+.analytics-choices{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.analytics-choices button{font-weight:600;min-height:44px}
+.analytics-choices button[aria-pressed="true"]{outline:2px solid currentColor;outline-offset:-3px}
+.data-storage{margin-top:16px;border-top:1px solid var(--border,#dce1e8);padding-top:12px}
+body:not(.account-required) .account-notice{display:none}
+body.account-required #analyticsPrompt{display:none!important}
+body.account-required #account>details#accountPrivacy[open]{display:block!important}
+
+#checkingAccount{display:none}
+body.account-checking #checkingAccount{display:block;margin:0;font-weight:600}
+body.account-checking #cloudAuthForms,body.account-checking #cloudSetPassword,body.account-checking #cloudSignedIn{display:none!important}
+
+.profile-prompt{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:12px}.profile-prompt p{margin:0}.profile-prompt button{white-space:nowrap}
