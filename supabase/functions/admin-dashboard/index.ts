@@ -13,8 +13,11 @@ Deno.serve(async(req:Request)=>{
   if(error||!user||user.is_anonymous||!user.email_confirmed_at||(user.banned_until&&Date.parse(user.banned_until)>Date.now()))return reply(401,{error:'Sign in again'});
   if(user.email?.toLowerCase()!=='truckload464@gmail.com')return reply(403,{error:'Administrator access required'});
   const body=await req.json();
-  if(body.action==='customer_workspace'||body.action==='customer_document'){
+  if(['customer_workspace','customer_documents','customer_document'].includes(body.action)){
    const id=body.id;
+   const paged=body.action==='customer_documents'||body.documentOffset!==undefined;
+   const documentOffset=body.documentOffset??0,documentSearch=body.documentSearch??'',documentKind=body.documentKind??'all';
+   if(paged&&(!Number.isSafeInteger(documentOffset)||documentOffset<0||documentOffset>2147483600||typeof documentSearch!=='string'||documentSearch.length>200||/[\x00-\x1f\x7f]/.test(documentSearch)||!['all','receipt','ratecon'].includes(documentKind)))return reply(400,{error:'Invalid document filter'});
    if(typeof id!=='string'||!/^[-0-9a-f]{36}$/i.test(id))return reply(400,{error:'Invalid customer'});
    const {data:target,error:targetError}=await db.auth.admin.getUserById(id);
    if(targetError||!target?.user||target.user.is_anonymous||!target.user.email_confirmed_at)return reply(404,{error:'Customer not found'});
@@ -28,12 +31,23 @@ Deno.serve(async(req:Request)=>{
     const signed=await db.storage.from('truckload-driver-documents').createSignedUrl(id+'/'+doc,60);
     return signed.error?reply(503,{error:'Document unavailable'}):reply(200,{url:signed.data.signedUrl});
    }
+   const pageSize=paged?25:100;
+   let docsQuery=db.from('driver_documents').select('id,metadata,updated_at',{count:'exact'}).eq('user_id',id).eq('deleted',false);
+   if(paged&&documentSearch.trim()){
+    // PostgREST handles URL encoding; treat SQL LIKE wildcard characters literally.
+    const pattern=documentSearch.trim().replace(/[\\%_*]/g,c=>'\\'+c);
+    docsQuery=docsQuery.ilike('metadata->>name','%'+pattern+'%');
+   }
+   if(paged&&documentKind==='receipt')docsQuery=docsQuery.eq('metadata->>kind','receipt');
+   if(paged&&documentKind==='ratecon')docsQuery=docsQuery.or('metadata->>kind.is.null,metadata->>kind.neq.receipt');
+   docsQuery=docsQuery.order('updated_at',{ascending:false}).order('id',{ascending:true});
+   const docsPromise=paged?docsQuery.range(documentOffset,documentOffset+pageSize-1):docsQuery.limit(pageSize);
    const [records,docs]=await Promise.all([
-    db.from('driver_sync_records').select('record_key,value,updated_at').eq('user_id',id),
-    db.from('driver_documents').select('id,metadata,updated_at',{count:'exact'}).eq('user_id',id).eq('deleted',false).order('updated_at',{ascending:false}).limit(100)
+    body.action==='customer_documents'?Promise.resolve({data:[],error:null}):db.from('driver_sync_records').select('record_key,value,updated_at').eq('user_id',id),
+    docsPromise
    ]);
    if(records.error||docs.error)return reply(503,{error:'Workspace unavailable'});
-   return reply(200,{records:records.data,documents:docs.data.map(d=>({id:d.id,name:d.metadata?.name||'Rate confirmation',type:d.metadata?.type,updated_at:d.updated_at})),documentCount:docs.count});
+   return reply(200,{records:records.data,documents:docs.data.map(d=>({id:d.id,name:d.metadata?.name||'Document',type:d.metadata?.type,kind:d.metadata?.kind==='receipt'?'receipt':'ratecon',size:d.metadata?.size,created_at:d.metadata?.createdAt,updated_at:d.updated_at,vendor:d.metadata?.fields?.vendor,loadNumber:d.metadata?.fields?.loadNumber,state:d.metadata?.receiptState||d.metadata?.readStatus})),documentCount:docs.count,documentOffset:paged?documentOffset:0,pageSize});
   }
   if(body.action==='manage_customer'){
    const {id,operation,reason}=body;

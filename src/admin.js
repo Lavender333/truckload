@@ -1,8 +1,9 @@
 import {createClient} from '@supabase/supabase-js';
+import {customerWorkspace} from './admin-workspace.js';
 const $=id=>document.getElementById(id),config=window.TRUCKLOAD_CLOUD;
 const client=createClient(config.url,config.publishableKey,{auth:{persistSession:false,detectSessionInUrl:false}});
 let administratorEmail="",busy=false,offset=0,total=0,driverOffset=0,driverTotal=0,supportOffset=0,supportTotal=0,activityOffset=0,activityTotal=0;
-function controls(){document.querySelectorAll('button,input,textarea,select').forEach(e=>e.disabled=busy);for(const [prefix,start,count] of [['admin',offset,total],['drivers',driverOffset,driverTotal],['support',supportOffset,supportTotal],['activity',activityOffset,activityTotal]]){$(prefix+'Previous').disabled=busy||start===0;$(prefix+'Next').disabled=busy||start+50>=count;}}
+function controls(){document.querySelectorAll('button,input,textarea,select').forEach(e=>e.disabled=busy||e.dataset.workspaceDisabled==='true');for(const [prefix,start,count] of [['admin',offset,total],['drivers',driverOffset,driverTotal],['support',supportOffset,supportTotal],['activity',activityOffset,activityTotal]]){$(prefix+'Previous').disabled=busy||start===0;$(prefix+'Next').disabled=busy||start+50>=count;}}
 async function run(action){if(busy)return;busy=true;controls();try{await action();}catch(e){$('adminStatus').textContent=e.message||'Request failed.';}finally{busy=false;controls();}}
 async function call(body){const {data,error}=await client.functions.invoke('admin-dashboard',{body});if([401,403].includes(error?.context?.status))clearPrivate();if(error||!data)throw Error('Dashboard request was not accepted. Check administrator access and refresh before retrying.');return data;}
 const date=value=>value?new Date(value).toLocaleString():'Not yet';
@@ -42,25 +43,13 @@ function customerRow(r){
  const disabled=r.disabled===true,archived=r.status==='archived';
  row.append(node('h3',r.display_name||r.email),...(r.display_name?[node('p',r.email)]:[]),...(r.phone?[node('p','Phone (unverified): '+r.phone)]:[]),addressDetails(r),node('p','Profile: '+(archived?'Archived':'Active')+(r.archived_at?' · since '+date(r.archived_at):'')),node('p','Sign-in: '+(disabled?'Disabled':'Enabled')),node('p','Created: '+date(r.created_at)),node('p','Last sign-in: '+date(r.last_sign_in_at)),node('p','Latest backup: '+date(r.saved_at)));
  if(!r.id)return row;
- const workspace=node('details','');workspace.append(node('summary','Saved trips, expenses & documents'));
+ const workspace=node('details','');workspace.className='customer-record-disclosure';workspace.append(node('summary','Saved trips, expenses & documents'));
  const content=node('div','');const view=node('button','Load customer records');view.type='button';
  view.onclick=()=>run(async()=>{
-  const data=await call({action:'customer_workspace',id:r.id});content.replaceChildren();
-  const labels={'sagi-profile':'Truck settings','sagi-trips':'Trips and loads','sagi-fuel':'Fuel and DEF','sagi-provider':'Fuel provider','truckload-business-budgets':'Business budgets','truckload-business-expenses':'Business expenses'};
-  for(const rec of data.records||[]){
-   const item=node('details','');item.append(node('summary',(labels[rec.record_key]||rec.record_key)+(Array.isArray(rec.value)?' ('+rec.value.length+')':'')+' · '+date(rec.updated_at)));
-   const details=node('pre',JSON.stringify(rec.value,null,2));details.style.whiteSpace='pre-wrap';details.style.overflowWrap='anywhere';item.append(details);content.append(item);
-  }
-  content.append(node('h4','Original documents ('+(data.documentCount||0)+')'));
-  for(const doc of data.documents||[]){
-   const item=node('p',doc.name+' · '+date(doc.updated_at)+' ');const button=node('button','Prepare secure link');button.type='button';
-   button.onclick=()=>run(async()=>{const result=await call({action:'customer_document',id:r.id,documentId:doc.id});const a=node('a','Open original (expires in 60 seconds)');a.href=result.url;a.target='_blank';a.rel='noopener noreferrer';item.append(a);button.disabled=true;});
-   item.append(button);content.append(item);
-  }
-  if((data.documentCount||0)>100)content.append(node('p','Showing the latest 100 documents.'));
-  if(!(data.records||[]).length)content.append(node('p','No synced trip records yet.'));
+  const data=await call({action:'customer_workspace',id:r.id,documentOffset:0});
+  content.replaceChildren(customerWorkspace(r,data,{call,run,config}));
  });
- workspace.append(view,content);row.append(workspace);
+ workspace.addEventListener('toggle',()=>{if(!workspace.open)content.replaceChildren();});workspace.append(view,content);row.append(workspace);
  const manage=node('details','');manage.append(node('summary','Manage customer account'));
  const reason=document.createElement('textarea');reason.maxLength=500;reason.placeholder='Required: explain why (10–500 characters)';
  manage.append(node('p','Changes are recorded in the administrator audit log. Login email and subscription billing are not changed.'),field('Reason for change (administrator only)',reason));

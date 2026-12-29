@@ -1,7 +1,7 @@
 const test=require('node:test'),assert=require('node:assert/strict'),fs=require('node:fs'),vm=require('node:vm');
 test('customer actions require a reason and confirmation; send only intended change',async()=>{
  const text=fs.readFileSync('src/admin.js','utf8'),source=text.slice(text.indexOf('function customerRow('),text.indexOf('async function overview()'));
- function node(tag,text=''){return {tag,textContent:text,children:[],value:'',append(...items){this.children.push(...items)}}}
+ function node(tag,text=''){return {tag,textContent:text,children:[],value:'',append(...items){this.children.push(...items)},addEventListener(){}}}
  const calls=[],status={};let confirmed=true;
  const ctx={node,document:{createElement:node},addressDetails:()=>node('p','Address'),field:(title,input)=>{const n=node('label',title);n.append(input);return n},date:()=>'',run:f=>f(),confirm:()=>confirmed,call:async body=>calls.push(body),overview:async()=>{},activity:async()=>{},$:()=>status};
  vm.createContext(ctx);vm.runInContext(source,ctx);
@@ -16,3 +16,4 @@ test('customer actions require a reason and confirmation; send only intended cha
  await button('Save contact information').onclick();assert.equal(calls[2].operation,'edit');assert.equal(calls[2].fields.first_name,'Sample');assert.equal(calls[2].fields.email,undefined);
  const archived=traverse(ctx.customerRow({id:'customer',email:'driver@example.test',status:'archived',disabled:true}));assert.ok(archived.some(n=>n.textContent==='Restore sign-in'));assert.ok(archived.some(n=>n.textContent==='Reactivate profile'));
 });
+
