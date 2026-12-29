@@ -64,3 +64,20 @@ assert.equal(unsupported.loads.length,0);assert.equal(unsupported.pay,'');assert
 const mismatched=r.suggest(settlementExample.replace('$750.00',' $760.00'));
 assert.equal(mismatched.loads.length,1);assert.ok(mismatched.warnings.length);
 console.log('PASS: multi-load statements, gross vs driver pay, no summary substitution, invalid rows and duplicate/conflicting IDs.');
+
+{
+ const R=require('../dist/ratecon-core.js'),T=require('../dist/trip-core.js'),a={days:1,deadhead:0,price:3.5,target:1,tolls:0,scale:0,reefer:0,parking:0,defGallons:0,defCost:0,lumper:null,lumperPayer:'unknown',lumperDeduct:false},p={mpg:6.5,driver:0,art:0,dispatch:0,factoring:0,driverMode:'mile'};
+ const first={origin:'Columbus, OH',destination:'Detroit, MI',pay:1000,miles:210,loadNumber:'EXAMPLE1',pickupAddress:'10 Example Road',deliveryAddress:'20 Example Road',deliveredDate:'2026-12-15'},second={origin:'Cleveland, OH',destination:'Pittsburgh, PA',pay:800,miles:100,loadNumber:'EXAMPLE2'};
+ const doc={id:'doc1',fingerprint:'sample',createdAt:'2026-12-28',fields:{documentKind:'settlement',loads:[first,second]}};
+ let n=0,ids=()=>String(++n);
+ const result=R.importTrips([],doc,a,p,T.estimate,ids);
+ assert.equal(result.added.length,2);assert.equal(result.added[0].pickupAddress,first.pickupAddress);assert.equal(result.added[0].loadedMiles,210);assert.equal(result.added[0].scanDate,first.deliveredDate);assert.equal(result.added[0].actual,undefined);
+ assert.equal(T.weekly(result.next,[],'2026-12-28').gross,0);assert.equal(T.weekly(result.next,[],'2026-12-28').pending,2);
+ assert.equal(R.importTrips(result.next,{...doc,id:'doc2'},a,p,T.estimate,ids).added.length,0);
+ const incomplete={...first,loadNumber:'',miles:'',pay:400};
+ const incompleteDoc={...doc,id:'doc3',fingerprint:'other',fields:incomplete};
+ const draft=R.importTrips(result.next,incompleteDoc,a,p,T.estimate,ids);
+ assert.equal(draft.added.length,1);assert.equal(draft.added[0].net,null);assert.equal(draft.added[0].loadedMiles,null);
+ assert.equal(R.importTrips(draft.next,{...incompleteDoc,id:'doc4'},a,p,T.estimate,ids).added.length,0);
+ assert.equal(R.importTrips([], {...doc,fields:{...first,origin:''}},a,p,T.estimate,ids).added.length,0);
+}

@@ -128,6 +128,35 @@ function suggest(raw){
  return result;
 }
 function detectType(bytes){const a=Array.from(bytes.slice(0,12)),str=String.fromCharCode(...a);if(str.startsWith('%PDF-'))return'application/pdf';if(a[0]===255&&a[1]===216&&a[2]===255)return'image/jpeg';if(a.slice(0,8).join(',')==='137,80,78,71,13,10,26,10')return'image/png';if(str.startsWith('RIFF')&&str.slice(8,12)==='WEBP')return'image/webp';return null;}
-const api={suggest,detectType};if(typeof module!=='undefined'&&module.exports)module.exports=api;else root.RateconCore=api;
+
+// Only import unambiguous routes with a positive gross rate. Missing mileage remains unknown.
+function importableLoads(fields){
+ const list=fields.documentKind==='settlement'?fields.loads||[]:[fields];
+ return list.filter(f=>typeof f.origin==='string'&&f.origin.trim()&&typeof f.destination==='string'&&f.destination.trim()&&Number.isFinite(f.pay)&&f.pay>0&&!((f.warnings||fields.warnings||[]).some(w=>/multiple.*(?:stop|location)|incomplete.*stop/i.test(w))));
+}
+const routeKey=v=>String(v||'').toUpperCase().replace(/\s+\d{5}(?:-\d{4})?$/,'').replace(/[^A-Z0-9]/g,'');
+function matchingTrip(trips,f,doc){
+ const ref=String(f.loadNumber||'').trim().toUpperCase();
+ return trips.find(t=>{
+  if(routeKey(t.origin)!==routeKey(f.origin)||routeKey(t.destination)!==routeKey(f.destination))return false;
+  const old=String(t.loadNumber||'').trim().toUpperCase();
+  if(ref&&old)return ref===old;
+  return !ref&&!old&&(t.rateconId===doc.id||Boolean(doc.fingerprint&&t.scanFingerprint===doc.fingerprint));
+ });
+}
+function importTrips(trips,doc,assumptions,profile,estimate,newId){
+ const next=[...trips],ids=[],added=[];
+ for(const f of importableLoads(doc.fields)){
+  const existing=matchingTrip(next,f,doc);
+  if(existing){ids.push(existing.id);continue;}
+  const t={...assumptions,...f,origin:f.origin.trim(),destination:f.destination.trim(),pay:f.pay,miles:Number.isFinite(f.miles)&&f.miles>0?f.miles:null};
+  let math={net:null,cost:null,lumperPending:true};
+  if(t.miles!==null){try{math=estimate(t,profile)}catch{}}
+  const trip={...t,...math,loadedMiles:t.miles,profile:{...profile},date:doc.createdAt,version:2,id:newId(),rateconId:doc.id,scanFingerprint:doc.fingerprint||null,importedFromScan:true,scanDate:f.deliveredDate||f.deliveryAt?.slice(0,10)||null};
+  next.unshift(trip);ids.push(trip.id);added.push(trip);
+ }
+ return {next,ids,added};
+}
+const api={suggest,detectType,importableLoads,matchingTrip,importTrips};if(typeof module!=='undefined'&&module.exports)module.exports=api;else root.RateconCore=api;
 })(typeof globalThis!=='undefined'?globalThis:this);
 

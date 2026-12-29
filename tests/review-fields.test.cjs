@@ -6,10 +6,10 @@ const fields={pay:1900,miles:320,origin:'Atlanta, GA',destination:'Orlando, FL',
 context.showRatecon({fields,type:'application/pdf',note:'Review',text:'Example'});for(const [k,v] of Object.entries(fields))assert.equal(elements[k].value,v);assert.equal(elements.rateconReview.hidden,false);assert.equal(elements.loadDetails.open,false);
 context.showRatecon({fields:{pay:500},type:'application/pdf',note:'Partial scan',text:'Example'});assert.equal(elements.pay.value,500);assert.equal(elements.origin.value,'');console.log('PASS: every extracted field maps to an existing review input; panel visible; partial reads clear stale values; single trip form populated without an apply step.');
 
-assert.doesNotMatch(html,/id="rc_|id="rateconForm"|id="example"/);assert.match(script,/showRatecon\(updated\);markFormChanged\(\$\('tripForm'\)\);updateAssumptions\(\);calculate\(\)/);
+assert.doesNotMatch(html,/id="rc_|id="rateconForm"|id="example"/);assert.match(script,/RateconCore.importTrips\(saved,updated/);
 
 
-// Multi-load settlement requires a choice; ordinary single-load scans fill immediately.
+// Multi-load settlement fills the first load and allows review of the others.
 const sampleLoads=[
  {loadNumber:'DEMO101',origin:'COLUMBUS, OH',destination:'DETROIT, MI',pay:1000,miles:210,shipDate:'2026-11-05',deliveredDate:'2026-11-06',driverPay:750,driverPercent:75,notes:'Settlement test'},
  {loadNumber:'DEMO102',origin:'CINCINNATI, OH',destination:'NASHVILLE, TN',pay:1200,miles:290.5,shipDate:'2026-11-07',deliveredDate:'2026-11-08',driverPay:900,driverPercent:75,notes:'Other settlement test'}
@@ -17,7 +17,7 @@ const sampleLoads=[
 const statement={fields:{documentKind:'settlement',loads:sampleLoads},type:'application/pdf',readStatus:'read',note:'2 loads found',text:'Synthetic statement'};
 context.showRatecon(statement);
 assert.equal(elements.settlementPicker.hidden,false);
-assert.equal(elements.origin.value,'');assert.equal(elements.pay.value,'');
+assert.equal(elements.origin.value,'COLUMBUS, OH');assert.equal(elements.pay.value,1000);
 assert.match(elements.settlementLoad.innerHTML,/DEMO101/);assert.match(elements.settlementLoad.innerHTML,/DEMO102/);
 elements.tripForm.reset=()=>{};elements.tripForm.scrollIntoView=()=>{};
 context.markFormChanged=()=>{};context.updateAssumptions=()=>{};context.calculate=()=>{};context.motionScrollBehavior=()=>'auto';context.canReplaceForm=()=>true;

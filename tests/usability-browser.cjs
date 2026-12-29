@@ -89,7 +89,7 @@ const server=createServer(async(req,res)=>{try{const url=new URL(req.url,'http:/
  await page.locator('#tripForm button[type=submit]').click();await page.locator('#saveTrip').click();assert.equal(await page.locator('#saveTrip').textContent(),'Saved ✓');
  // Simulate an OCR failure and retry using a local mock reader, not production OCR.
  await page.route('**/document-reader.mjs?*',r=>r.fulfill({contentType:'text/javascript',body:
-  "export async function readDocument(bytes,type,o){o.onProgress('Reading page 1 of 1…');await new Promise(r=>setTimeout(r,500));if(!window.__scanTestSuccess)throw Error('Synthetic scan failure');return {text:'Load Rate: $2200\\nPickup: Atlanta, GA\\nDelivery: Orlando, FL\\nMiles: 700',note:'Test document',ocrPages:0};}"}));
+  "export async function readDocument(bytes,type,o){o.onProgress('Reading page 1 of 1…');await new Promise(r=>setTimeout(r,500));if(!window.__scanTestSuccess)throw Error('Synthetic scan failure');return {text:'Total rate: $2200\\nPickup: Atlanta, GA\\nDelivery: Orlando, FL\\nMiles: 700',note:'Test document',ocrPages:0};}"}));
  await page.emulateMedia({reducedMotion:'no-preference'});
  await page.locator('#uploadPanel>summary').click();
  await page.locator('#rateconFile').setInputFiles({name:'test.pdf',mimeType:'application/pdf',buffer:Buffer.from('%PDF-1.4 synthetic test')});
@@ -107,7 +107,18 @@ const server=createServer(async(req,res)=>{try{const url=new URL(req.url,'http:/
  page.once('dialog',d=>d.accept());await page.locator('#retryFailedScan').click();
  await page.locator('#rateconProgress').waitFor({state:'hidden'});
  assert.equal(await page.locator('#rateconRecovery').isVisible(),false);
- assert.match(await page.locator('#rateconStatus').textContent(),/Document read/);
+ assert.match(await page.locator('#rateconStatus').textContent(),/Document read.*automatically saved/);
+ const imported=await page.evaluate(()=>JSON.parse(localStorage.getItem('sagi-trips')).filter(t=>t.importedFromScan));
+ assert.equal(imported.length,1);assert.equal(imported[0].origin,'Atlanta, GA');assert.equal(imported[0].destination,'Orlando, FL');
+ assert.equal(await page.locator('#origin').inputValue(),'Atlanta, GA');assert.equal(await page.locator('#destination').inputValue(),'Orlando, FL');
+ await page.locator('nav [data-tab=dashboard]').click();
+ assert.match(await page.locator('#dashboardTotals').textContent(),/Pending load pay/);
+ assert.match(await page.locator('#dashboardTotals').textContent(),/Atlanta, GA.*Orlando, FL/);
+ await page.locator('nav [data-tab=plan]').click();
+ await page.locator('#rateconFile').setInputFiles({name:'test.pdf',mimeType:'application/pdf',buffer:Buffer.from('%PDF-1.4 synthetic test')});
+ await page.locator('#rateconProgress').waitFor({state:'hidden'});
+ assert.equal(await page.evaluate(()=>JSON.parse(localStorage.getItem('sagi-trips')).filter(t=>t.importedFromScan).length),1);
+ 
  assert.deepEqual(errors,[]);
  console.log('PASS: scan/manual choice, optional fields, live profit/mile/day, loss, invalid recovery, duplicate save prevention, seven widths and two themes, mobile nav, account-only controls, reduced motion, timed save feedback and synthetic scan failure/retry.');
  }finally{await browser.close();server.close();}
