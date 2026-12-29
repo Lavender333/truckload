@@ -9,7 +9,7 @@ async function sendMail(to:string,subject:string,heading:string,paragraph:string
  if(!emailReady())return 'not_configured';
  if(typeof to!=='string'||to.length>254||!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(to))return 'failed';
  const text=heading+'\n\n'+paragraph+'\n\n'+button+': '+url+'\n\nTruckload';
- const html='<div style="background:#f3f5f8;padding:24px;font-family:Arial,sans-serif"><div style="max-width:540px;margin:auto;background:#fff;border:1px solid #dfe5eb;border-radius:14px;overflow:hidden"><div style="background:#162634;color:#fff;padding:24px;font-size:24px;font-weight:bold">Truckload</div><div style="padding:28px;color:#172536"><h1 style="font-size:24px;margin:0 0 16px">'+htmlEscape(heading)+'</h1><p style="line-height:1.65;white-space:pre-wrap">'+htmlEscape(paragraph)+'</p><a href="'+url+'" style="display:inline-block;background:#f8b940;color:#172536;padding:14px 20px;border-radius:8px;font-weight:bold;text-decoration:none">'+button+'</a><p style="font-size:13px;color:#596b7a;margin-top:24px">Truckload · Know before you go.</p></div></div></div>';
+ const html='<div style="background:#f3f5f8;padding:24px;font-family:Arial,sans-serif"><div style="max-width:540px;margin:auto;background:#fff;border:1px solid #dfe5eb;border-radius:14px;overflow:hidden"><div style="background:#162634;color:#fff;padding:24px;font-size:24px;font-weight:bold">Truckload</div><div style="padding:28px;color:#172536"><h1 style="font-size:24px;margin:0 0 16px">'+htmlEscape(heading)+'</h1><p style="line-height:1.65;white-space:pre-wrap">'+htmlEscape(paragraph)+'</p><a href="'+htmlEscape(url)+'" style="display:inline-block;background:#f8b940;color:#172536;padding:14px 20px;border-radius:8px;font-weight:bold;text-decoration:none">'+button+'</a><p style="font-size:13px;color:#596b7a;margin-top:24px">Truckload · Know before you go.</p></div></div></div>';
  try{const response=await fetch('https://api.resend.com/emails',{method:'POST',signal:AbortSignal.timeout(8000),headers:{Authorization:'Bearer '+Deno.env.get('RESEND_API_KEY'),'Content-Type':'application/json','Idempotency-Key':key},body:JSON.stringify({from:Deno.env.get('TRUCKLOAD_EMAIL_FROM'),to:[to],subject,text,html,reply_to:'truckload464@gmail.com'})});return response.ok?'accepted':'failed';}catch{return 'failed';}
 }
 async function welcome(db:any,target:string){
@@ -23,6 +23,32 @@ async function welcome(db:any,target:string){
  await db.from('admin_team_members').update({welcome_delivery:delivery,welcome_sent_at:delivery==='accepted'?new Date().toISOString():null}).eq('user_id',m.user_id).eq('email',m.email).eq('updated_at',m.updated_at);
  return delivery;
 }
+async function invite(db:any,target:string){
+ const {data:m,error}=await db.from('admin_pending_invites').select('id,email,role,user_id,welcome_delivery').eq('email',target).maybeSingle();
+ if(error||!m)return 'failed';
+ if(m.welcome_delivery==='accepted')return 'accepted';
+ let delivery='failed',identity=m.user_id||null;
+ try{
+  if(emailReady()){
+   const {data,error}=await db.auth.admin.generateLink({type:'invite',email:m.email,options:{redirectTo:adminUrl}});
+   if(!error&&data?.user?.id&&data.user.email?.toLowerCase()===m.email){
+    identity=data.user.id;
+    // Only use a verification link from our configured Supabase Auth origin.
+    const url=new URL(data.properties.action_link);
+    if(url.protocol==='https:'&&url.origin===new URL(Deno.env.get('SUPABASE_URL')!).origin){
+     delivery=await sendMail(m.email,'Welcome to the Truckload team','Welcome to Truckload!','You have been invited as a '+(emailRoles[m.role]||'staff member')+'. Accept the invitation to verify your email and open your assigned admin dashboard. No driver account or password is required. Please keep customer information confidential.',url.href,'Accept invitation','truckload-invite-'+m.id);
+    }
+   }
+  }else{
+   // Auth sends its existing invitation email, including the verification link.
+   const {data,error}=await db.auth.admin.inviteUserByEmail(m.email,{redirectTo:adminUrl,data:{truckload_invited:true,staff_role:emailRoles[m.role]||'Staff'}});
+   if(!error&&data?.user?.id&&data.user.email?.toLowerCase()===m.email){identity=data.user.id;delivery='accepted';}
+  }
+ }catch{}
+ const recorded=await db.rpc('admin_invite_delivery',{p_email:m.email,p_invite:m.id,p_user:identity,p_delivery:delivery});
+ // A concurrent revoke/accept may remove the pending invitation. Never recreate it.
+ return recorded.error?'failed':delivery;
+}
 Deno.serve(async(req:Request)=>{
  if(req.method==='OPTIONS')return new Response('ok',{headers});
  if(req.method!=='POST')return reply(405,{error:'Method not allowed'});
@@ -33,28 +59,30 @@ Deno.serve(async(req:Request)=>{
   const {data:{user},error}=await db.auth.getUser(token);
   // Trusted Auth response, never client metadata. Email changes require confirmation.
   if(error||!user||user.is_anonymous||!user.email_confirmed_at||(user.banned_until&&Date.parse(user.banned_until)>Date.now()))return reply(401,{error:'Sign in again'});
+  const body=await req.json();
+  if(!body||typeof body.action!=='string')return reply(400,{error:'Invalid action'});
   const email=user.email?.toLowerCase()||'',owner=email==='truckload464@gmail.com';
   const scopes=['analytics','customer_records','documents','support_read','support_reply'];
   let permissions:string[]=owner?[...scopes,'owner']:[];
   if(!owner){
-   const membership=await db.from('admin_team_members').select('role,permissions').eq('user_id',user.id).eq('email',email).maybeSingle();
+   let membership=await db.from('admin_team_members').select('role,permissions').eq('user_id',user.id).eq('email',email).maybeSingle();
+   if(body.action==='access'&&!membership.error&&!membership.data){const claimed=await db.rpc('admin_invite_accept',{p_user:user.id,p_email:email});if(claimed.data===true&&!claimed.error)membership=await db.from('admin_team_members').select('role,permissions').eq('user_id',user.id).eq('email',email).maybeSingle();}
    if(membership.error||!membership.data)return reply(403,{error:'Administrator access required'});
    permissions=Array.isArray(membership.data.permissions)?membership.data.permissions.filter((p:string)=>scopes.includes(p)):[];
    if(!permissions.length)return reply(403,{error:'Administrator access required'});
   }
   const allowed=(scope:string)=>owner||permissions.includes(scope);
-  const body=await req.json();
-  if(!body||typeof body.action!=='string')return reply(400,{error:'Invalid action'});
   if(body.action==='access')return reply(200,{owner,permissions,email,emailConfigured:emailReady()});
   const required:Record<string,string>={metrics:'analytics',overview:'customer_records',customer_workspace:'customer_records',customer_documents:'documents',customer_document:'documents',support:'support_read',activity:'owner',list:'owner',manage_customer:'owner',team_list:'owner',team_save:'owner',team_revoke:'owner',team_notify:'owner'};
   const scope=body.action==='review'?(body.kind==='support'?'support_reply':'owner'):(Object.hasOwn(required,body.action)?required[body.action]:undefined);
   if(!scope)return reply(400,{error:'Unknown action'});
   if(!allowed(scope)||(scope==='documents'&&!allowed('customer_records'))||(scope==='support_reply'&&!allowed('support_read')))return reply(403,{error:'Permission denied'});
   if(body.action==='team_list'){
-   const {data,error}=await db.from('admin_team_members').select('user_id,email,role,permissions,updated_at,welcome_delivery,welcome_sent_at').order('email');
-   return error?reply(503,{error:'Team unavailable'}):reply(200,{members:data||[]});
+   const [members,pending]=await Promise.all([db.from('admin_team_members').select('user_id,email,role,permissions,updated_at,welcome_delivery,welcome_sent_at').order('email'),db.from('admin_pending_invites').select('id,email,role,permissions,updated_at,welcome_delivery,welcome_sent_at,user_id').order('email')]);
+   if(members.error||pending.error)return reply(503,{error:'Team unavailable'});
+   return reply(200,{members:[...(members.data||[]).map(m=>({...m,pending:false})),...(pending.data||[]).map(m=>({...m,pending:true}))]});
   }
-  if(body.action==='team_notify'){const target=typeof body.email==='string'?body.email.trim().toLowerCase():'';if(!target||target.length>254)return reply(400,{error:'Invalid email'});return reply(200,{delivery:await welcome(db,target)});}
+  if(body.action==='team_notify'){const target=typeof body.email==='string'?body.email.trim().toLowerCase():'';if(!target||target.length>254)return reply(400,{error:'Invalid email'});const pending=await db.from('admin_pending_invites').select('id').eq('email',target).maybeSingle();if(pending.error)return reply(503,{error:'Invitation unavailable'});return reply(200,{delivery:pending.data?await invite(db,target):await welcome(db,target)});}
   if(body.action==='team_save'||body.action==='team_revoke'){
    const target=typeof body.email==='string'?body.email.trim().toLowerCase():'',reason=typeof body.reason==='string'?body.reason.trim():'';
    const presets:Record<string,string[]>={analyst:['analytics'],support:['support_read','support_reply'],records_reviewer:['customer_records'],document_reviewer:['customer_records','documents'],operations:scopes};
@@ -66,9 +94,10 @@ Deno.serve(async(req:Request)=>{
     else if(Object.hasOwn(presets,role))selected=presets[role];else return reply(400,{error:'Invalid role'});
     if((selected.includes('documents')&&!selected.includes('customer_records'))||(selected.includes('support_reply')&&!selected.includes('support_read')))return reply(400,{error:'Select required read permissions'});
    }
-   const {data,error}=await db.rpc('admin_team_change',{p_actor:user.id,p_email:target,p_action:grant?'save':'revoke',p_role:role,p_permissions:selected,p_reason:reason});
+   const {data,error}=await db.rpc('admin_team_prepare',{p_actor:user.id,p_email:target,p_action:grant?'save':'revoke',p_role:role,p_permissions:selected,p_reason:reason});
    if(error)return reply(503,{error:'Could not update team'});
-   if(!data)return reply(409,{error:'Use an existing verified Truckload account, or refresh the team list.'});
+   if(!data||data==='denied')return reply(409,{error:'Staff access could not be updated. Check the address or refresh the team list.'});
+   if(grant&&data==='pending')return reply(200,{saved:true,pending:true,delivery:await invite(db,target)});
    if(grant&&body.notify===true)return reply(200,{saved:true,delivery:await welcome(db,target)});
    return reply(200,{saved:true});
   }

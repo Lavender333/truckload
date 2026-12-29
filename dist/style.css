@@ -977,3 +977,12 @@ body:not(.account-required) #account:has(#cloudSignedIn[hidden]) #cloudSignOut{d
  .scan-body{padding:12px}
 }
 html[data-theme="dark"] #plan .shared-scanner[open]>summary::after{border-right-color:#17232e;border-bottom-color:#17232e}
+
+/* Visible loading and sync indicators for the driver app. */
+#appLoading{display:none;position:fixed;z-index:500;left:50%;transform:translateX(-50%);bottom:calc(82px + env(safe-area-inset-bottom,0px));max-width:calc(100vw - 28px);width:max-content;align-items:center;gap:10px;padding:12px 17px;border-radius:12px;background:#17232e;color:#fff;font-size:.94rem;font-weight:650;box-shadow:0 4px 18px #0003;pointer-events:none}
+body.cloud-working:not(.account-checking) #appLoading{display:flex}
+.app-spinner,body.account-checking #checkingAccount::before{display:inline-block;flex:none;content:"";width:22px;height:22px;border:3px solid #748495;border-top-color:#ffbe45;border-radius:50%;animation:truckload-spin .8s linear infinite;vertical-align:middle}
+body.account-checking #checkingAccount::before{margin-right:10px}
+.account-sync[data-sync="working"] .sync-indicator{background:transparent!important;border:2px solid #7794ad;border-top-color:#ffbe45;border-radius:50%;animation:truckload-spin .8s linear infinite}
+@keyframes truckload-spin{to{transform:rotate(360deg)}}
+@media(prefers-reduced-motion:reduce){.app-spinner,body.account-checking #checkingAccount::before,.account-sync[data-sync="working"] .sync-indicator{animation:none}}

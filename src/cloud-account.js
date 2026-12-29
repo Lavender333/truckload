@@ -102,9 +102,9 @@ function render() {
 }
 async function run(action) {
   if (busy || !client) return;
-  busy = true; render();
+  busy = true; document.body?.classList?.add('cloud-working'); render();
   try { await action(); } catch (error) { status.textContent = error.message || 'Could not complete the request. Try again.'; }
-  finally { busy = false; render(); }
+  finally { busy = false; document.body?.classList?.remove('cloud-working'); render(); }
 }
 async function currentUser() {
   const { data, error } = await client.auth.getUser();
@@ -417,5 +417,5 @@ if(subscriptionEnabled && native.onSubscriptionUpdated) {
 if (!configured) status.textContent = 'Secure sign-in is temporarily unavailable. Try again shortly.';
 if(client&&window.TruckloadWorkspace){client.auth.onAuthStateChange((event,session)=>{if(user&&(!session||session.user?.id!==user.id)){window.TruckloadWorkspace.showGate();setTimeout(()=>location.reload(),0);}});}
 
-})().catch(()=>{document.body?.classList?.remove('account-checking');const status=document.getElementById("cloudStatus");if(status)status.textContent="Account service is unavailable. Refresh to retry.";});
+})().catch(()=>{document.body?.classList?.remove('account-checking','cloud-working');const status=document.getElementById("cloudStatus");if(status)status.textContent="Account service is unavailable. Refresh to retry.";});
 

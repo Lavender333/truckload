@@ -27,6 +27,7 @@ test('dashboard navigation is permission-scoped; activity filters, compact custo
  const ctx={createClient,window:{TRUCKLOAD_CLOUD:{url:'https://example.test',publishableKey:'stub'},scrollTo(){}},document,customerWorkspace:()=>Object.assign(new Element(),{textContent:'Loaded workspace'}),confirm:()=>true,console,Intl,Date};
  vm.createContext(ctx);vm.runInContext(src,ctx);
  await ctx.load();
+ let unblock;const pending=ctx.run(()=>new Promise(resolve=>{unblock=resolve;}),'Opening records…');assert.equal(ids.adminLoading.hidden,false);assert.equal(ids.adminLoadingText.textContent,'Opening records…');assert.equal(ids.adminPanel.attrs['aria-busy'],'true');unblock();await pending;assert.equal(ids.adminLoading.hidden,true);assert.equal(ids.adminPanel.attrs['aria-busy'],'false');await ctx.run(async()=>{throw Error('test failure')});assert.equal(ids.adminLoading.hidden,true);assert.match(ids.adminStatus.textContent,/test failure/);
  assert.equal(pages.find(p=>p.dataset.adminPage==='dashboard').hidden,false);assert.equal(pages.find(p=>p.dataset.adminPage==='customers').hidden,true);
  nav.find(n=>n.dataset.adminNav==='customers').onclick();assert.equal(pages.find(p=>p.dataset.adminPage==='customers').hidden,false);
  const row=ids.adminDrivers.children[0],view=walk(row).find(n=>n.tag==='button'&&n.textContent==='View records →');
