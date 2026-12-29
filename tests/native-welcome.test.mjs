@@ -105,7 +105,7 @@ test('new native users can supply or skip basic contact info; returning customer
   const {$,submit}=setup;$('nativeContinueEmail').onclick();$('cloudEmail').value=user.email;await submit('cloudSendCode');$('cloudCode').value='123456';await submit('cloudVerifyCode');
  };
  const fresh=await start();await signIn(fresh);
- assert.equal(fresh.$('profileDetails').open,true);assert.equal(fresh.$('skipProfileDetails').hidden,false);
+ assert.equal(fresh.$('profileDetails').open,false);assert.equal(fresh.$('skipProfileDetails').hidden,false);
  fresh.$('profileFirstName').value='Sample';fresh.$('profileLastName').value='Driver';fresh.$('profilePhone').value='';
  await fresh.submit('profileNameForm');
  const saved=fresh.calls.filter(c=>c[0]==='profile').at(-1)[1];

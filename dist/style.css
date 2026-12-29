@@ -827,3 +827,39 @@ body.account-checking #checkingAccount{display:block;margin:0;font-weight:600}
 body.account-checking #cloudAuthForms,body.account-checking #cloudSetPassword,body.account-checking #cloudSignedIn{display:none!important}
 
 .profile-prompt{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:12px}.profile-prompt p{margin:0}.profile-prompt button{white-space:nowrap}
+
+/* Account: essential information first, detailed controls on demand. */
+body:not(.account-required) #account{max-width:740px;margin-inline:auto}
+body:not(.account-required) #cloudAccount{padding:18px;margin-bottom:12px}
+.account-identity{display:flex;align-items:center;gap:12px;min-width:0}
+.account-avatar{width:46px;height:46px;border-radius:14px;flex:0 0 46px;display:grid;place-items:center;background:#ffbd49;color:#17232e;font-size:25px;font-weight:750}
+.account-identity-text{flex:1;min-width:0;overflow-wrap:anywhere}
+#cloudIdentity{font-weight:750;font-size:1.06rem;line-height:1.3;margin:0}
+#accountEmail{font-size:.86rem;color:var(--muted);margin:3px 0 0;line-height:1.3}
+#cloudSignOut{font-size:.88rem;white-space:nowrap;padding:8px 4px;color:var(--muted)}
+#driverProfile{border-top:1px solid var(--line);border-bottom:0;margin:14px 0 0;padding:0}
+#profileDetails{margin:0;padding:0}
+#profileDetails>summary{min-height:48px;padding-block:10px}
+#profileDetails[open]{padding-bottom:14px}
+.account-sync{display:flex;align-items:center;gap:8px;border-top:1px solid var(--line);padding-top:12px;margin-top:2px}
+.account-sync #workspaceStatus{font-size:.83rem;font-weight:500!important;color:var(--muted);margin:0;line-height:1.35;flex:1}
+.sync-indicator{display:none;width:8px;height:8px;border-radius:100%;background:#d38f13;flex:none}
+.account-sync[data-sync] .sync-indicator{display:block}
+.account-sync[data-sync="saved"] .sync-indicator{background:#24986b}
+.account-sync[data-sync="working"] .sync-indicator{background:#7794ad}
+#workspaceRetry{font-size:.83rem;min-height:40px;padding:6px}
+#account>.settings-group,#account>details.card{margin-bottom:10px;border-radius:16px}
+#account>.settings-group{padding:0 18px}
+#account>details.card{padding:0 18px}
+#account>details.card[open]{padding-bottom:16px}
+#account>details.card>summary{min-height:54px;display:flex;align-items:center;justify-content:space-between;gap:12px;list-style:none;font-weight:650}
+#account>details.card>summary::-webkit-details-marker,#account #profileDetails>summary::-webkit-details-marker{display:none}
+#account>details.card>summary::after,#account #profileDetails>summary::after{content:'›';font-size:1.45rem;color:var(--muted);font-weight:500;flex:none;line-height:1;transform:none;border:0;width:auto;height:auto;margin:0}
+#account>details.card[open]>summary::after,#account #profileDetails[open]>summary::after{transform:rotate(90deg)}
+#account #profileDetails>summary{display:flex;align-items:center;justify-content:space-between;list-style:none;font-weight:650}
+body:not(.account-required) #analyticsPreferences{display:none}
+#account #cloudDeletion{border-color:var(--line);color:var(--ink)}
+#account #cloudDeletion>.account-lifecycle{border-top:1px solid var(--line);padding-top:12px;margin-bottom:12px}
+#account #cloudRequestHistory{border-top:1px solid var(--line);padding-top:10px;margin-top:16px}
+#account #cloudRequestHistory summary{font-weight:650}
+@media(max-width:400px){.account-avatar{width:38px;height:38px;flex-basis:38px}.account-identity{gap:9px}body:not(.account-required) #cloudAccount{padding:14px}}

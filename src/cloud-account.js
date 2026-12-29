@@ -74,7 +74,9 @@ function render() {
   $('skipProfileDetails').hidden=profileComplete;
   $('profileArchive').hidden = accountProfile?.status==='archived';
   $('profileReactivate').hidden = accountProfile?.status!=='archived';
-  $('profileStatus').textContent = accountProfile?.status==='archived'?'Account status: Archived — your information is retained.':'Account status: Active';
+  $('profileArchive').disabled=$('profileReactivate').disabled=busy||!user||!profileLoaded;
+  $('profileStatus').hidden=accountProfile?.status!=='archived';
+  $('profileStatus').textContent = accountProfile?.status==='archived'?'Account archived — your records are retained.':'';
   $('nativeSubscription').hidden = !subscriptionEnabled || !user || settingPassword;
   $('nativeRestore').disabled = busy || !subscriptionEnabled || !user;
   $('nativeManage').disabled = busy || !subscriptionEnabled || !user;
@@ -89,7 +91,10 @@ function render() {
   $('cloudChooseCreate').setAttribute('aria-pressed',String(authMode==='create'||authMode==='email'));
   $('cloudChooseSignIn').setAttribute('aria-pressed',String(authMode==='signin'));
   $('cloudAuthIntro').textContent=isNative?'Enter your email to receive a sign-in code. We’ll create your account if you’re new.':authMode==='create'||authMode==='email'?'Enter your email to receive a sign-in code. We’ll create your account if you’re new.':authMode==='reset'?'Get an email code to reset your password.':'Sign in to access your Truckload account.';
-  $('cloudIdentity').textContent = user ? 'Signed in as ' + ([accountProfile?.first_name,accountProfile?.last_name].filter(Boolean).join(' ')||user.email||'Apple account') : '';
+  const name=[accountProfile?.first_name,accountProfile?.last_name].filter(Boolean).join(' ');
+  $('cloudIdentity').textContent = user ? name||user.email||'Apple account' : '';
+  $('accountEmail').hidden=!user||!name||!user.email;
+  $('accountEmail').textContent=user?.email||'';
   $('cloudDeletion').hidden = !user || settingPassword;
   if (!user || settingPassword) { $('cloudDeletion').open = false; $('cloudRequestConfirm').checked = false; $('cloudDeletionStatus').textContent = ''; }
   $('cloudRequestConfirm').disabled = busy || !configured || !user || settingPassword;
@@ -131,7 +136,7 @@ async function refreshProfile(){
  }else if(!data.contact_details_completed&&!data.first_name&&!data.last_name&&!data.display_name&&suggested.display_name){
   try{await saveProfile({...suggested,contact_details_completed:!!(suggested.first_name&&suggested.last_name)});}catch{}
  }
- fillProfile(accountProfile);$('profileAddressDetails').open=false;$('profileDetails').open=accountProfile?.contact_details_completed!==true;
+ fillProfile(accountProfile);$('profileAddressDetails').open=false;$('profileDetails').open=false;
  if($('profileEmail'))$('profileEmail').value=account.email||'';
  renderProfilePrompt();
 }
@@ -224,14 +229,14 @@ async function reportFailure(kind) {
 }
 async function signedIn(message='Signed in. Loading your account.') {
  pendingEmail='';$('cloudConsent').checked=false;status.textContent=message;
- if($('supportEmail')){ $('supportEmail').value=user?.email||''; $('supportEmail').defaultValue=user?.email||''; $('supportEmail').readOnly=!!user?.email; }
+ if($('supportEmail')){ $('supportEmail').value=user?.email||''; $('supportEmail').defaultValue=user?.email||''; $('supportEmail').readOnly=!!user?.email; if($('supportEmailLabel'))$('supportEmailLabel').hidden=!!user?.email; }
  if($('finishProfileAction'))$('finishProfileAction').onclick=()=>{if(typeof window.tab==='function')window.tab('account');$('profileDetails').open=true;$('profileFirstName').focus();};
  accountProfile=null;profileLoaded=false;fillProfile(null);$('profileAddressDetails').open=false;
  // A secondary backup/support outage must not make account creation look unsuccessful.
  const results=await Promise.allSettled([refreshProfile(),refreshBackup(),refreshRequests(),...(subscriptionEnabled?[refreshStore()]:[])]);
  if(window.TruckloadWorkspace) await window.TruckloadWorkspace.open(client,await currentUser());
  const failures=results.filter(r=>r.status==='rejected').map(r=>r.reason.message);
- if(failures.length)status.textContent=message+' '+failures.join(' ');
+ status.textContent=failures.length?failures.join(' '):'';
  window.refreshTruckloadRegistrationCount?.();
 }
 
@@ -312,7 +317,7 @@ async function requestRemoval(scope) {
 $('cloudRequestBackup').onclick=()=>run(()=>requestRemoval('backup'));
 $('cloudRequestAccount').onclick=async()=>{if(busy)return;$('cloudDeletionStatus').textContent='';status.textContent='';await run(()=>requestRemoval('account'));$('cloudDeletionStatus').textContent=status.textContent;};
 $('cloudRequestRefresh').onclick=()=>run(async()=>{await currentUser();await refreshRequests();status.textContent='Request status refreshed.';});
- if($('viewSupportReplies'))$('viewSupportReplies').onclick=()=>run(async()=>{await currentUser();$('cloudRequestHistory').open=true;$('cloudRequestHistory').scrollIntoView?.({block:'start'});await refreshRequests();status.textContent='Support replies refreshed.';});
+ if($('viewSupportReplies'))$('viewSupportReplies').onclick=()=>run(async()=>{await currentUser();$('accountSupport').open=true;$('cloudRequestHistory').open=true;$('cloudRequestHistory').scrollIntoView?.({block:'start'});await refreshRequests();status.textContent='Support replies refreshed.';});
 // Apple authorizes identity through its native sheet; Supabase validates token and nonce.
 $('nativeAppleSignIn').onclick = () => run(async () => {
   if (!appleEnabled) return;
