@@ -867,3 +867,4 @@ body:not(.account-required) #analyticsPreferences{display:none}
 .report-actions>button{min-height:44px;flex:1;white-space:normal}
 #dashboard>.report-actions{margin-top:14px}
 @media(max-width:480px){.page-heading>.report-actions{width:100%}.report-actions>button{font-size:.88rem;padding-inline:10px;min-width:0}}
+.report-actions>button.text-button{flex:0 0 auto;min-width:44px}

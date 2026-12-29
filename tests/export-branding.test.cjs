@@ -1,12 +1,14 @@
 const test=require('node:test'),assert=require('node:assert/strict'),fs=require('node:fs'),vm=require('node:vm');
 test('all existing CSV exports and the blank template use Truck Load naming',()=>{
  const html=fs.readFileSync('dist/index.html','utf8'), js=fs.readFileSync('dist/connections.js','utf8');
- assert.match(html,/href="fuel-statement-template\.csv" download="Truck Load - Blank Fuel Spreadsheet\.csv"/);
+ assert.match(html,/id="blankFuelTemplate"/);
+ assert.match(js,/downloadCSV\('Truck Load - Blank Fuel Spreadsheet\.csv'/);
+ assert.doesNotMatch(html,/lavender333|github\.io|href="fuel-statement-template\.csv"/i);
  assert.doesNotMatch(html,/registeredDriverCount|public-stats\.js/);
  assert.match(js,/downloadCSV\('Truck Load - Fuel Purchases\.csv'/);
  assert.match(js,/downloadCSV\('Truck Load - Saved Trips\.csv'/);
  assert.match(js,/downloadCSV\('Truck Load - Earnings - '\+w\.start\+' to '\+w\.end\+'\.csv'/);
- assert.equal([...js.matchAll(/downloadCSV\('/g)].length,3);
+ assert.equal([...js.matchAll(/downloadCSV\('/g)].length,4);
 });
 test('retired public stats endpoint never returns a count and disables caching',async()=>{
  let handler;
@@ -19,3 +21,4 @@ test('retired public stats endpoint never returns a count and disables caching',
   if(method!=='OPTIONS') assert.deepEqual(await response.json(),{error:'Registration statistics are administrator-only'});
  }
 });
+
