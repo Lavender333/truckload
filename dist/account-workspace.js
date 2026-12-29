@@ -2,7 +2,7 @@
 (()=>{
  const $=id=>document.getElementById(id), key='truckload-driver-documents';
  let sync=null,client=null,userId=null,booted=false,documentsPending=0,adoptLegacy=false;
- const scripts=['fuel-core.js','trip-core.js?v=20261228-auto-earnings','app.js?v=20261229-account','navigation.js?v=20261222-motion','motion.js?v=20261222-motion','report-pdf.js?v=20261229','report-xlsx.js?v=20261229','file-export.js?v=20261229-share','connections.js?v=20261229-share','ratecon-core.js?v=20261228-tripedit','ratecons.js?v=20261229-account','account-privacy.js?v=20261107-requests','launch-tools.js?v=20261229-replies'];
+ const scripts=['fuel-core.js','trip-core.js?v=20261228-auto-earnings','app.js?v=20261229-account','navigation.js?v=20261222-motion','motion.js?v=20261222-motion','report-pdf.js?v=20261229','report-xlsx.js?v=20261229','file-export.js?v=20261229-share','connections.js?v=20261229-share','ratecon-core.js?v=20261228-tripedit','document-storage.js?v=20261229-documents','ratecons.js?v=20261229-documents','account-privacy.js?v=20261107-requests','launch-tools.js?v=20261229-replies'];
  function status(message){const ok=/^Your (trip records|trips and documents) are securely saved\.$/.test(message);const working=/^(Securely loading|Saving your changes)/.test(message);$('workspaceStatus').textContent=ok?'All changes saved':working?'Syncing…':message;$('workspaceRetry').hidden=ok||working;const indicator=$('workspaceStatus').parentElement;if(indicator?.dataset)indicator.dataset.sync=ok?'saved':working?'working':'attention';}
  function load(src){return new Promise((resolve,reject)=>{const s=document.createElement('script');s.src=src;s.async=false;s.onload=resolve;s.onerror=()=>reject(Error('App could not load. Refresh to retry.'));document.body.appendChild(s);});}
  function showGate(){document.body.classList.add('account-required');document.querySelectorAll('.page').forEach(p=>p.hidden=p.id!=='account');}
@@ -39,18 +39,35 @@
   window.addEventListener('online',retry);$('workspaceRetry').onclick=retry;
   if(sync.pending)status('Changes saved on this device. Cloud sync pending.');
  }
- async function retry(){try{await sync?.flush();await window.retryTruckloadDocuments?.();}catch(e){status(e.message);}}
+ async function retry(){try{await sync?.flush();await window.restoreTruckloadDocuments?.();}catch(e){status(e.message);}}
  async function close(){
   if(window.truckloadReading)throw Error('Wait for the current document to finish before signing out.');
   try{if(sync?.pending)await sync.flush();if(window.retryTruckloadDocuments)await window.retryTruckloadDocuments();}
   catch{if(!confirm('Some changes are not synced. They remain isolated on this device under your account. Sign out anyway?'))throw Error('Stay signed in to retry sync.');}
  }
  const bucket=()=>client.storage.from(key);
+ async function getDocument(id){
+  const {data,error}=await client.from('driver_documents').select('id,metadata,deleted').eq('user_id',userId).eq('id',id).eq('deleted',false).maybeSingle();
+  if(error)throw Error('Cloud document unavailable.');
+  return data||null;
+ }
+ async function findDocument(fingerprint){
+  const {data,error}=await client.from('driver_documents').select('id,metadata,deleted').eq('user_id',userId).eq('deleted',false).contains('metadata',{fingerprint}).order('id').limit(1);
+  if(error)throw Error('Could not check existing cloud documents.');
+  return data?.[0]||null;
+ }
  async function uploadDocument(doc){
-  const {blob,...metadata}=doc;
-  // First upload the original, then publish metadata. Retries use the same immutable document ID.
-  const path=userId+'/'+doc.id;
-  const a=await bucket().upload(path,blob,{contentType:doc.type,upsert:true});if(a.error)throw Error('Original file not synced.');
+  const core=window.TruckloadDocumentStorage,metadata=core.metadata(doc),path=userId+'/'+doc.id;
+  const {data:existing,error}=await client.from('driver_documents').select('id,metadata,deleted').eq('user_id',userId).eq('id',doc.id).maybeSingle();
+  if(error)throw Error('Could not check document sync.');
+  // An existing active row with this fingerprint means the original was already uploaded.
+  if(!existing||existing.deleted||existing.metadata.fingerprint!==doc.fingerprint){
+   const blob=await core.original(doc);if(!blob)throw Error('Original file not available for cloud sync.');
+   const a=await bucket().upload(path,blob,{contentType:doc.type,upsert:true});if(a.error)throw Error('Original file not synced.');
+  }else if(core.reusable(existing.metadata)&&!core.reusable(doc)){
+   // A simultaneous upload on another device must not replace completed scan data with pending/error data.
+   return;
+  }else if(JSON.stringify(existing.metadata)===JSON.stringify(metadata))return;
   const b=await client.from('driver_documents').upsert({user_id:userId,id:doc.id,metadata,deleted:false,updated_at:new Date().toISOString()});if(b.error)throw Error('Document details not synced.');
  }
  async function removeDocument(id){
@@ -65,5 +82,5 @@
   }return rows;
  }
  async function downloadDocument(row){const {data,error}=await bucket().download(userId+'/'+row.id);if(error)throw Error('Original document unavailable.');return {...row.metadata,id:row.id,blob:data};}
- window.TruckloadWorkspace={open,close,showGate,uploadDocument,removeDocument,listDocuments,downloadDocument,documentStatus:n=>{documentsPending=n;if(n)status('Documents saved locally; '+n+' awaiting cloud sync.');else if(!sync?.pending)status('Your trips and documents are securely saved.');},get booted(){return booted}};
+ window.TruckloadWorkspace={open,close,showGate,uploadDocument,getDocument,findDocument,removeDocument,listDocuments,downloadDocument,documentStatus:n=>{documentsPending=n;if(n)status('Documents saved locally; '+n+' awaiting cloud sync.');else if(!sync?.pending)status('Your trips and documents are securely saved.');},get booted(){return booted}};
 })();
