@@ -13,7 +13,17 @@ const isNative = native?.isIOS === true;
 const capabilities = isNative ? await native.capabilities() : {};
 let emailExpanded = false;
 authMode = 'email';
-const appleEnabled = configured && capabilities.appleSignIn === true;
+let external = config?.providerAvailability || {apple:false,google:false};
+if(configured && typeof window.fetch==='function'){
+ try{
+  const controller=new AbortController(),timeout=setTimeout(()=>controller.abort(),4000);
+  try{
+   const response=await window.fetch(config.url+'/auth/v1/settings',{headers:{apikey:config.publishableKey},signal:controller.signal});
+   if(response.ok){const settings=await response.json();external=settings.external||external;}
+  }finally{clearTimeout(timeout);}
+ }catch{}
+}
+const appleEnabled = configured && capabilities.appleSignIn === true && external.apple === true;
 const subscriptionEnabled = configured && capabilities.subscriptions === true && capabilities.subscriptionSandboxOnly === true;
 const secureSession = isNative;
 let storeReady = false;
@@ -52,7 +62,8 @@ function render() {
   $('nativeAppleAuth').hidden = !appleEnabled;
   $('nativeEmailBack').hidden = !isNative || !emailExpanded;
   $('webAuthChoices').hidden = isNative;
-  if($('webSocial'))$('webSocial').hidden=isNative;
+  if($('webSocial'))$('webSocial').hidden=isNative||(!external.apple&&!external.google);
+  for(const provider of ['apple','google'])if($('webOAuth'+provider))$('webOAuth'+provider).hidden=external[provider]!==true;
   $('cloudAuthIntro').hidden = isNative && !emailExpanded;
   $('driverProfile').hidden = !user || settingPassword || !profileLoaded;
   const profileComplete=accountProfile?.contact_details_completed===true;
@@ -74,7 +85,7 @@ function render() {
   $('cloudCodeFlow').hidden = authMode === 'signin' || (isNative && !emailExpanded);
   $('cloudSendCode').hidden = !!pendingEmail;
   $('cloudVerifyCode').hidden = !pendingEmail;
-  $('cloudChooseCreate').setAttribute('aria-pressed',String(authMode==='create'));
+  $('cloudChooseCreate').setAttribute('aria-pressed',String(authMode==='create'||authMode==='email'));
   $('cloudChooseSignIn').setAttribute('aria-pressed',String(authMode==='signin'));
   $('cloudAuthIntro').textContent=isNative?'Enter your email to receive a sign-in code. We’ll create your account if you’re new.':authMode==='create'||authMode==='email'?'Enter your email to receive a sign-in code. We’ll create your account if you’re new.':authMode==='reset'?'Get an email code to reset your password.':'Sign in to access your Truckload account.';
   $('cloudIdentity').textContent = user ? 'Signed in as ' + (user.email || 'Apple account') : '';
@@ -289,7 +300,7 @@ $('nativeAppleSignIn').onclick = () => run(async () => {
 for(const provider of ['apple','google']){
  const button=$('webOAuth'+provider);
  if(button)button.onclick=()=>run(async()=>{
-  if(isNative)return;
+  if(isNative||external[provider]!==true)return;
   const {data,error}=await client.auth.signInWithOAuth({provider,options:{redirectTo:location.origin+location.pathname,skipBrowserRedirect:true}});
   if(error||!data?.url)throw Error('This sign-in method is unavailable. Continue with email.');
   location.assign(data.url);
@@ -371,7 +382,7 @@ if(subscriptionEnabled && native.onSubscriptionUpdated) {
   void native.onSubscriptionUpdated(()=>{if(user && !busy)void run(refreshStore);}).catch(()=>{});
 }
 if (!configured) status.textContent = 'Secure sign-in is temporarily unavailable. Try again shortly.';
-if(client&&window.TruckloadWorkspace){client.auth.onAuthStateChange((event,session)=>{if(window.TruckloadWorkspace.booted&&(!session||session.user?.id!==user?.id)){window.TruckloadWorkspace.showGate();setTimeout(()=>location.reload(),0);}});}
+if(client&&window.TruckloadWorkspace){client.auth.onAuthStateChange((event,session)=>{if(user&&(!session||session.user?.id!==user.id)){window.TruckloadWorkspace.showGate();setTimeout(()=>location.reload(),0);}});}
 
 })().catch(()=>{const status=document.getElementById("cloudStatus");if(status)status.textContent="Account service is unavailable. Refresh to retry.";});
 

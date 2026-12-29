@@ -2,7 +2,8 @@
 (function(root,factory){const api=factory();if(typeof module==='object'&&module.exports)module.exports=api;else root.TruckloadAccountSync=api;})(globalThis,()=>{
  const keys=['sagi-profile','sagi-trips','sagi-fuel','sagi-provider','truckload-business-budgets','truckload-business-expenses'];
  const prefix=id=>'truckload-account:'+id+':';
- const same=(a,b)=>JSON.stringify(a)===JSON.stringify(b);
+ const canonical=v=>Array.isArray(v)?v.map(canonical):v&&typeof v==='object'?Object.fromEntries(Object.keys(v).sort().map(k=>[k,canonical(v[k])])):v;
+ const same=(a,b)=>JSON.stringify(canonical(a))===JSON.stringify(canonical(b));
  function create({client,userId,storage,notify=()=>{},delay=300}){
   const p=prefix(userId), state=new Map();let timer=null,inflight=null,closed=false,blocked=false;
   const get=k=>storage.getItem(p+k);

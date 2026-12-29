@@ -35,7 +35,7 @@ async function start({ios=true,apple=false,appleResult={status:'cancelled'},init
   restore:async()=>({transactions:[],otherAccount:false}),purchase:async(id,account)=>{calls.push(['purchase',id,account]);return purchaseResult;},
   finish:async(id,account)=>calls.push(['finish',id,account]),manage:async()=>{},onSubscriptionUpdated:async()=>null};
  const document={getElementById:$,addEventListener(){},createElement:()=>({textContent:''})};
- const window={...(workspace?{TruckloadWorkspace:{open:async(c,u)=>calls.push(['workspace',u.id])}}:{}),TruckloadNative:native,TRUCKLOAD_CLOUD:{enabled:true,url:'https://example.test',publishableKey:'public'}};
+ const window={...(workspace?{TruckloadWorkspace:{open:async(c,u)=>calls.push(['workspace',u.id])}}:{}),TruckloadNative:native,TRUCKLOAD_CLOUD:{enabled:true,url:'https://example.test',publishableKey:'public',providerAvailability:{apple,google:false}}};
  const client={auth,from,functions:{invoke:async(name,{body}={})=>{if(name!=='verify-apple-subscription')return {data:{rows:[]}};calls.push(['store',body?.action]);if(body?.action==='verify')active=true;return {data:{ready:true,accountId:user.id,environment,active,accepted:body?.action==='verify',transactionId:'456'}};}}};
  let options;await vm.runInNewContext(source,{window,document,createClient:(url,key,o)=>{options=o;return client;},subscriptionPlans,console});
  const submit=async id=>{$(id).onsubmit({preventDefault(){}});await flush();};
