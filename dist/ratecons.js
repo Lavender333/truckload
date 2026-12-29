@@ -62,6 +62,7 @@ window.restoreTruckloadDocuments=async()=>{
   // Restore only metadata; queue and cache are checked in the same transaction.
   for(const row of rows)await storeRemoteMetadata(row);
   if(!$('saved').hidden)renderSaved();
+  void window.renderReceipts?.();
  }catch(e){$('workspaceStatus').textContent='Some cloud documents could not be restored. Reconnect and reload to retry.';}
 };
 window.closeTruckloadDocumentStorage=async function(){
@@ -114,7 +115,7 @@ $('viewerNext').onclick=()=>{if(viewerPDF&&!viewerBusy&&viewerPage<viewerPDF.num
 async function openDocument(doc){
  if(!doc){toast('Document not found. Reconnect and refresh to retry.');return;}
  closeDocumentViewer();const token=++viewerToken;const dialog=$('documentViewer');
- $('documentViewerName').textContent=doc.name;
+ $('documentViewerTitle').textContent=doc.kind==='receipt'?'Receipt':'Rate confirmation';$('documentViewerName').textContent=doc.name;
  $('viewerCanvas').hidden=true;$('viewerPhoto').hidden=true;$('viewerPagination').hidden=true;$('viewerStatus').textContent='Loading original…';
  if(dialog.showModal)dialog.showModal();else dialog.setAttribute('open','');
  let blob;
@@ -162,14 +163,14 @@ async function readSavedDoc(doc,forceOCR=false){
  }else{scanFailed(updated.note,updated);$('rateconReview').scrollIntoView({behavior:motionScrollBehavior(),block:'start'});}await renderRatecons();}catch(e){if(updated.readStatus==='read')$('rateconStatus').textContent='Your extracted fields are available below, but saving failed: '+e.message;else scanFailed(updated.note+' Your document update could not be saved: '+e.message,updated);}finally{readingController=null;setReading(false);}return updated;
 }
 $('retryRateconRead').onclick=()=>{if(reviewingRatecon&&!readingController&&canReplaceForm($('tripForm')))readSavedDoc(reviewingRatecon,true)};
-$('rateconFile').onchange=async()=>{const file=$('rateconFile').files[0];if(!file)return;if(!canReplaceForm($('tripForm'))){$('rateconFile').value='';return}$('rateconReview').hidden=true;setReading(true);$('rateconStatus').textContent='Checking and saving your document…';
+$('rateconFile').onchange=async()=>{const file=$('rateconFile').files[0];if(!file)return;if(window.truckloadReceiptReading){toast('Wait for the receipt scan to finish.');$('rateconFile').value='';return;}if(!canReplaceForm($('tripForm'))){$('rateconFile').value='';return}$('rateconReview').hidden=true;setReading(true);$('rateconStatus').textContent='Checking and saving your document…';
  try{
  const core=TruckloadDocumentStorage,bytes=await file.arrayBuffer(),type=RateconCore.detectType(new Uint8Array(bytes));if(!type)throw Error('Choose a valid PDF, JPG, PNG or WebP file. Export HEIC photos as JPG or PDF first.');
- const fingerprint=await core.fingerprint(bytes),all=await docOp('readonly',store=>store.getAll());let same=all.find(d=>d.fingerprint===fingerprint);
+ const fingerprint=await core.fingerprint(bytes),all=await docOp('readonly',store=>store.getAll());let same=all.find(d=>d.kind!=='receipt'&&d.fingerprint===fingerprint);
  // Look up earlier uploads on other devices, even if the document list is still restoring.
  if(window.TruckloadAccountId&&(!same||!core.reusable(same))){
   let remote=null;try{remote=await window.TruckloadWorkspace.findDocument(fingerprint);}catch{/* Offline imports use a stable ID. */}
-  if(remote&&(!same||remote.id===same.id)){same=core.mergeRemote(remote,same);await storeRemoteMetadata(remote);same=await docOp('readonly',s=>s.get(remote.id))||same;}
+  if(remote&&remote.metadata?.kind!=='receipt'&&(!same||remote.id===same.id)){same=core.mergeRemote(remote,same);await storeRemoteMetadata(remote);same=await docOp('readonly',s=>s.get(remote.id))||same;}
  }
  if(same){if(!core.hasOriginal(same)&&!core.reusable(same))same={...same,blob:new Blob([bytes],{type})};await readSavedDoc(same);return;}
  const doc={fingerprint,id:core.idFor(fingerprint),name:file.name.slice(0,200),size:file.size,type,blob:new Blob([bytes],{type}),createdAt:new Date().toISOString(),text:'',note:'Document saved. Reading has not completed.',fields:{},readStatus:'pending'};
@@ -213,7 +214,7 @@ function showRatecon(doc,selectedIndex){
  $('rateconReview').hidden=false;
  $('openCurrentRatecon').onclick=()=>openDocument(doc);
 }
-async function renderRatecons(){try{rateconDocs=(await docOp('readonly',s=>s.getAll())).sort((a,b)=>b.createdAt.localeCompare(a.createdAt));$('rateconList').innerHTML=rateconDocs.map(d=>`<article class="trip-card document-item"><h3 class="document-title">${esc(d.name)}</h3><small>${new Date(d.createdAt).toLocaleDateString()} · ${(d.size/1024/1024).toFixed(2)} MB · ${d.type==='application/pdf'?'PDF':'Photo'}${d.fields.loadNumber?' · Load '+esc(d.fields.loadNumber):''}</small><div class="actions"><button data-review="${d.id}">Review & use</button><button data-open="${d.id}">Open original ↗</button><button class="text-button" data-delete="${d.id}">Remove document</button></div><label>Attach to an existing saved trip<select data-attach="${d.id}"><option value="">Choose a saved trip</option>${saved.map(s=>`<option value="${s.id}">${esc(tripLabel(s))}${s.rateconId===d.id?' · Attached':''}</option>`).join('')}</select></label><small>${saved.filter(s=>s.rateconId===d.id).length} saved trip(s) linked</small></article>`).join('')||'<div class="card">No rate confirmations uploaded yet.</div>';
+async function renderRatecons(){try{rateconDocs=(await docOp('readonly',s=>s.getAll())).filter(d=>d.kind!=='receipt').sort((a,b)=>b.createdAt.localeCompare(a.createdAt));$('rateconList').innerHTML=rateconDocs.map(d=>`<article class="trip-card document-item"><h3 class="document-title">${esc(d.name)}</h3><small>${new Date(d.createdAt).toLocaleDateString()} · ${(d.size/1024/1024).toFixed(2)} MB · ${d.type==='application/pdf'?'PDF':'Photo'}${d.fields.loadNumber?' · Load '+esc(d.fields.loadNumber):''}</small><div class="actions"><button data-review="${d.id}">Review & use</button><button data-open="${d.id}">Open original ↗</button><button class="text-button" data-delete="${d.id}">Remove document</button></div><label>Attach to an existing saved trip<select data-attach="${d.id}"><option value="">Choose a saved trip</option>${saved.map(s=>`<option value="${s.id}">${esc(tripLabel(s))}${s.rateconId===d.id?' · Attached':''}</option>`).join('')}</select></label><small>${saved.filter(s=>s.rateconId===d.id).length} saved trip(s) linked</small></article>`).join('')||'<div class="card">No rate confirmations uploaded yet.</div>';
  for(const b of $('rateconList').querySelectorAll('[data-review]'))b.onclick=async()=>{if(readingController||!canReplaceForm($('tripForm'))||!canDiscardActualForms())return;let doc=rateconDocs.find(d=>d.id===b.dataset.review);if(!TruckloadDocumentStorage.reusable(doc)){tab('plan');$('uploadPanel').open=true;await readSavedDoc(doc);return;}clearScanRecovery();const fields=RateconCore.suggest(doc.text);if(JSON.stringify(fields)!==JSON.stringify(doc.fields)){tab('plan');$('uploadPanel').open=true;await readSavedDoc(doc);return;}if(RateconCore.importableLoads(doc.fields).some(f=>!RateconCore.matchingTrip(saved,f,doc))){tab('plan');$('uploadPanel').open=true;await readSavedDoc(doc);return;}showRatecon(doc);if(window.activeImportedTripId)markFormSaved($('tripForm'));else markFormChanged($('tripForm'));updateAssumptions();calculate();tab('plan');$('uploadPanel').open=true;$('rateconReview').scrollIntoView({behavior:motionScrollBehavior(),block:'start'});};for(const b of $('rateconList').querySelectorAll('[data-open]'))b.onclick=()=>openDocument(rateconDocs.find(d=>d.id===b.dataset.open));
  for(const select of $('rateconList').querySelectorAll('[data-attach]'))select.onchange=()=>{if(!select.value)return;const trip=saved.find(s=>String(s.id)===select.value);if(trip.rateconId&&trip.rateconId!==select.dataset.attach&&!confirm('Replace the document attached to this saved trip?')){select.value='';return}const next=saved.map(s=>String(s.id)===select.value?{...s,rateconId:select.dataset.attach}:s);if(persist('sagi-trips',next)){saved=next;renderRatecons();toast('Rate confirmation attached to saved trip.');}};
  for(const b of $('rateconList').querySelectorAll('[data-delete]'))b.onclick=async()=>{if(!confirm('Remove this document from your account and synced devices? Your trip estimates will remain.'))return;const id=b.dataset.delete,next=saved.map(s=>s.rateconId===id?{...s,rateconId:null}:s);if(!persist('sagi-trips',next))return;saved=next;try{await deleteSyncedDoc(id);if(window.activeRateconId===id)window.setActiveRatecon(null);if(reviewingRatecon?.id===id){reviewingRatecon=null;$('rateconReview').hidden=true;}renderRatecons();toast('Document removed.');}catch(e){toast(e.message)}};
