@@ -9,6 +9,8 @@ test('admin profile changes are atomic and private; disabled customers cannot ac
   await db.exec(`create role anon;create role authenticated;create role service_role bypassrls;create schema auth;
   create table auth.users(id uuid primary key,email text,created_at timestamptz default now(),last_sign_in_at timestamptz,email_confirmed_at timestamptz,is_anonymous boolean default false,banned_until timestamptz);
   create function auth.uid() returns uuid language sql stable as $$select nullif(current_setting('request.jwt.claim.sub',true),'')::uuid$$;
+  create function auth.jwt() returns jsonb language sql stable as $$select '{}'::jsonb$$;
+  create schema storage;create table storage.buckets(id text primary key,name text,public boolean,allowed_mime_types text[]);create table storage.objects(name text,bucket_id text);create function storage.foldername(text) returns text[] language sql immutable as $$select string_to_array($1,'/')$$;
   grant usage on schema public,auth to anon,authenticated,service_role;grant select on auth.users to service_role;grant execute on function auth.uid() to authenticated;
   insert into auth.users(id,email,email_confirmed_at) values ('${owner}','truckload464@gmail.com',now()),('${driver}','driver@example.com',now()),('${other}','other@example.com',now());`);
   for(const name of (await readdir('supabase/migrations')).sort())await db.exec(await readFile('supabase/migrations/'+name,'utf8'));
@@ -45,3 +47,4 @@ test('admin profile changes are atomic and private; disabled customers cannot ac
   await db.exec('set role authenticated');assert.equal((await db.query('select * from driver_profiles')).rows.length,1);assert.equal((await db.query('select * from driver_backups')).rows.length,1);
  }finally{await db.close();}
 });
+

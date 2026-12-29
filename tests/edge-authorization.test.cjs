@@ -57,3 +57,24 @@ test('account management is owner-only and cannot target the owner',async()=>{
  const edit=h.calls.filter(c=>c[0]==='rpc').at(-1);
  assert.equal(edit[2].p_fields.first_name,'A');assert.equal(edit[2].p_fields.email,undefined);
 });
+
+
+test('customer workspace viewer verifies admin and target, audits before scoped reads, and never returns another customer document',async()=>{
+ const target='11111111-1111-4111-8111-111111111111', doc='22222222-2222-4222-8222-222222222222';
+ const owner={id:'owner',email:'truckload464@gmail.com',email_confirmed_at:'now'};
+ async function run(user,body,{auditFails=false,targetExists=true,documentExists=true,token=true}={}){
+  let serve;const calls=[];
+  const db={auth:{getUser:async()=>({data:{user},error:null}),admin:{getUserById:async(id)=>{calls.push(['target',id]);return {data:{user:targetExists?{email:'driver@example.test',email_confirmed_at:'now'}:null},error:null};}}},
+   from(table){const filters={};const q={select(){return q;},eq(k,v){filters[k]=v;return q;},order(){return q;},limit(){return q;},maybeSingle(){return q;},insert(v){calls.push(['audit',v]);return Promise.resolve({error:auditFails?{}:null});},then(resolve){calls.push(['read',table,{...filters}]);return Promise.resolve({error:null,count:1,data:table==='driver_sync_records'?[{record_key:'sagi-trips',value:[{gross:100}]}]:filters.id?(documentExists?{id:doc}:null):[{id:doc,metadata:{name:'Sample.pdf'}}]}).then(resolve);}};return q;},storage:{from(bucket){return {createSignedUrl:async(path,seconds)=>{calls.push(['sign',bucket,path,seconds]);return {data:{signedUrl:'https://example.test/signed'},error:null};}}}}};
+  const src=fs.readFileSync('supabase/functions/admin-dashboard/index.ts','utf8').replace(/^import .*\n/,'');
+  vm.runInNewContext(transformSync(src,{loader:'ts',format:'cjs'}).code,{createClient:()=>db,Request,Response,Promise,Deno:{env:{get:()=>''},serve:h=>serve=h}});
+  const response=await serve(new Request('https://example.test',{method:'POST',headers:token?{Authorization:'Bearer test'}:{},body:JSON.stringify(body)}));return {response,calls};
+ }
+ const body={action:'customer_workspace',id:target};
+ for(const [user,options] of [[owner,{token:false}],[null,{}],[{...owner,is_anonymous:true},{}],[{...owner,email_confirmed_at:null},{}],[{...owner,banned_until:'2099-01-01'},{}],[{...owner,email:'driver@example.test',user_metadata:{admin:true}},{}]]){const {response,calls}=await run(user,body,options);assert([401,403].includes(response.status));assert.equal(calls.length,0);}
+ let result=await run(owner,body,{targetExists:false});assert.equal(result.response.status,404);assert.deepEqual(result.calls.map(c=>c[0]),['target']);
+ result=await run(owner,body,{auditFails:true});assert.equal(result.response.status,503);assert.deepEqual(result.calls.map(c=>c[0]),['target','audit']);
+ result=await run(owner,body);assert.equal(result.response.status,200);assert.equal(result.response.headers.get('cache-control'),'no-store');assert.deepEqual(result.calls.map(c=>c[0]),['target','audit','read','read']);assert(result.calls.filter(c=>c[0]==='read').every(c=>c[2].user_id===target));assert.equal((await result.response.json()).documents[0].name,'Sample.pdf');
+ const file={action:'customer_document',id:target,documentId:doc};result=await run(owner,file,{documentExists:false});assert.equal(result.response.status,404);assert(!result.calls.some(c=>c[0]==='sign'));
+ result=await run(owner,file);assert.equal(result.response.status,200);assert.deepEqual(result.calls.at(-1),['sign','truckload-driver-documents',target+'/'+doc,60]);assert.equal(result.calls[2][2].user_id,target);assert.equal(result.calls[2][2].deleted,false);
+});
