@@ -19,7 +19,7 @@ async function welcome(db:any,target:string){
  const verified=await db.auth.admin.getUserById(m.user_id);
  if(verified.error||!verified.data?.user?.email_confirmed_at||verified.data.user.email?.toLowerCase()!==m.email||verified.data.user.is_anonymous||(verified.data.user.banned_until&&Date.parse(verified.data.user.banned_until)>Date.now()))return 'failed';
  if(m.welcome_delivery==='accepted')return 'accepted';
- const delivery=await sendMail(m.email,'Welcome to the Truckload team','Welcome to Truckload!','You have been granted '+(emailRoles[m.role]||'staff')+' access to the Truckload administration dashboard. Sign in with this email and the one-time code. You will see only the sections assigned to your role. Please keep customer records confidential. We are glad to have you on the team!',adminUrl,'Open admin dashboard','truckload-staff-'+m.user_id+'-'+m.updated_at);
+ const delivery=await sendMail(m.email,'Welcome to the Truckload team','Welcome to Truckload!','You have been granted '+(emailRoles[m.role]||'staff')+' access to the Truckload administration dashboard. Use your existing Truckload account email and request a one-time sign-in code from the admin dashboard. You do not need to register again. Your existing driver account and saved records stay unchanged. You will see only the sections assigned to your staff role. Please keep customer records confidential. We are glad to have you on the team!',adminUrl,'Open admin dashboard','truckload-staff-'+m.user_id+'-'+m.updated_at);
  await db.from('admin_team_members').update({welcome_delivery:delivery,welcome_sent_at:delivery==='accepted'?new Date().toISOString():null}).eq('user_id',m.user_id).eq('email',m.email).eq('updated_at',m.updated_at);
  return delivery;
 }
@@ -98,7 +98,9 @@ Deno.serve(async(req:Request)=>{
    if(error)return reply(503,{error:'Could not update team'});
    if(!data||data==='denied')return reply(409,{error:'Staff access could not be updated. Check the address or refresh the team list.'});
    if(grant&&data==='pending')return reply(200,{saved:true,pending:true,delivery:await invite(db,target)});
-   if(grant&&body.notify===true)return reply(200,{saved:true,delivery:await welcome(db,target)});
+   // Welcome is automatic for every active staff grant, even for an existing driver.
+   // The saved delivery state avoids duplicate welcome emails on role edits.
+   if(grant&&data==='active')return reply(200,{saved:true,delivery:await welcome(db,target)});
    return reply(200,{saved:true});
   }
   if(['customer_workspace','customer_documents','customer_document'].includes(body.action)){
