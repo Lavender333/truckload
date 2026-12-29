@@ -1,6 +1,28 @@
 import { createClient } from 'npm:@supabase/supabase-js@2.119.0';
 const headers={'Access-Control-Allow-Origin':'*','Access-Control-Allow-Headers':'authorization, apikey, content-type, x-client-info','Access-Control-Allow-Methods':'POST, OPTIONS','Content-Type':'application/json','Cache-Control':'no-store'};
 const reply=(status:number,body:object)=>new Response(JSON.stringify(body),{status,headers});
+const emailRoles:Record<string,string>={analyst:'Analytics Analyst',support:'Support Specialist',records_reviewer:'Records Reviewer',document_reviewer:'Document Reviewer',operations:'Operations Manager',custom:'Custom permissions'};
+const adminUrl='https://lavender333.github.io/truckload/dist/admin.html',driverUrl='https://lavender333.github.io/truckload/dist/';
+const emailReady=()=>!!(Deno.env.get('RESEND_API_KEY')&&Deno.env.get('TRUCKLOAD_EMAIL_FROM'));
+const htmlEscape=(x:string)=>x.replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]||c));
+async function sendMail(to:string,subject:string,heading:string,paragraph:string,url:string,button:string,key:string):Promise<string>{
+ if(!emailReady())return 'not_configured';
+ if(typeof to!=='string'||to.length>254||!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(to))return 'failed';
+ const text=heading+'\n\n'+paragraph+'\n\n'+button+': '+url+'\n\nTruckload';
+ const html='<div style="background:#f3f5f8;padding:24px;font-family:Arial,sans-serif"><div style="max-width:540px;margin:auto;background:#fff;border:1px solid #dfe5eb;border-radius:14px;overflow:hidden"><div style="background:#162634;color:#fff;padding:24px;font-size:24px;font-weight:bold">Truckload</div><div style="padding:28px;color:#172536"><h1 style="font-size:24px;margin:0 0 16px">'+htmlEscape(heading)+'</h1><p style="line-height:1.65;white-space:pre-wrap">'+htmlEscape(paragraph)+'</p><a href="'+url+'" style="display:inline-block;background:#f8b940;color:#172536;padding:14px 20px;border-radius:8px;font-weight:bold;text-decoration:none">'+button+'</a><p style="font-size:13px;color:#596b7a;margin-top:24px">Truckload · Know before you go.</p></div></div></div>';
+ try{const response=await fetch('https://api.resend.com/emails',{method:'POST',signal:AbortSignal.timeout(8000),headers:{Authorization:'Bearer '+Deno.env.get('RESEND_API_KEY'),'Content-Type':'application/json','Idempotency-Key':key},body:JSON.stringify({from:Deno.env.get('TRUCKLOAD_EMAIL_FROM'),to:[to],subject,text,html,reply_to:'truckload464@gmail.com'})});return response.ok?'accepted':'failed';}catch{return 'failed';}
+}
+async function welcome(db:any,target:string){
+ const member=await db.from('admin_team_members').select('user_id,email,role,updated_at,welcome_delivery').eq('email',target).maybeSingle();
+ if(member.error||!member.data)return 'failed';
+ const m=member.data;
+ const verified=await db.auth.admin.getUserById(m.user_id);
+ if(verified.error||!verified.data?.user?.email_confirmed_at||verified.data.user.email?.toLowerCase()!==m.email||verified.data.user.is_anonymous||(verified.data.user.banned_until&&Date.parse(verified.data.user.banned_until)>Date.now()))return 'failed';
+ if(m.welcome_delivery==='accepted')return 'accepted';
+ const delivery=await sendMail(m.email,'Welcome to the Truckload team','Welcome to Truckload!','You have been granted '+(emailRoles[m.role]||'staff')+' access to the Truckload administration dashboard. Sign in with this email and the one-time code. You will see only the sections assigned to your role. Please keep customer records confidential. We are glad to have you on the team!',adminUrl,'Open admin dashboard','truckload-staff-'+m.user_id+'-'+m.updated_at);
+ await db.from('admin_team_members').update({welcome_delivery:delivery,welcome_sent_at:delivery==='accepted'?new Date().toISOString():null}).eq('user_id',m.user_id).eq('email',m.email).eq('updated_at',m.updated_at);
+ return delivery;
+}
 Deno.serve(async(req:Request)=>{
  if(req.method==='OPTIONS')return new Response('ok',{headers});
  if(req.method!=='POST')return reply(405,{error:'Method not allowed'});
@@ -23,15 +45,16 @@ Deno.serve(async(req:Request)=>{
   const allowed=(scope:string)=>owner||permissions.includes(scope);
   const body=await req.json();
   if(!body||typeof body.action!=='string')return reply(400,{error:'Invalid action'});
-  if(body.action==='access')return reply(200,{owner,permissions,email});
-  const required:Record<string,string>={metrics:'analytics',overview:'customer_records',customer_workspace:'customer_records',customer_documents:'documents',customer_document:'documents',support:'support_read',activity:'owner',list:'owner',manage_customer:'owner',team_list:'owner',team_save:'owner',team_revoke:'owner'};
+  if(body.action==='access')return reply(200,{owner,permissions,email,emailConfigured:emailReady()});
+  const required:Record<string,string>={metrics:'analytics',overview:'customer_records',customer_workspace:'customer_records',customer_documents:'documents',customer_document:'documents',support:'support_read',activity:'owner',list:'owner',manage_customer:'owner',team_list:'owner',team_save:'owner',team_revoke:'owner',team_notify:'owner'};
   const scope=body.action==='review'?(body.kind==='support'?'support_reply':'owner'):(Object.hasOwn(required,body.action)?required[body.action]:undefined);
   if(!scope)return reply(400,{error:'Unknown action'});
   if(!allowed(scope)||(scope==='documents'&&!allowed('customer_records'))||(scope==='support_reply'&&!allowed('support_read')))return reply(403,{error:'Permission denied'});
   if(body.action==='team_list'){
-   const {data,error}=await db.from('admin_team_members').select('user_id,email,role,permissions,updated_at').order('email');
+   const {data,error}=await db.from('admin_team_members').select('user_id,email,role,permissions,updated_at,welcome_delivery,welcome_sent_at').order('email');
    return error?reply(503,{error:'Team unavailable'}):reply(200,{members:data||[]});
   }
+  if(body.action==='team_notify'){const target=typeof body.email==='string'?body.email.trim().toLowerCase():'';if(!target||target.length>254)return reply(400,{error:'Invalid email'});return reply(200,{delivery:await welcome(db,target)});}
   if(body.action==='team_save'||body.action==='team_revoke'){
    const target=typeof body.email==='string'?body.email.trim().toLowerCase():'',reason=typeof body.reason==='string'?body.reason.trim():'';
    const presets:Record<string,string[]>={analyst:['analytics'],support:['support_read','support_reply'],records_reviewer:['customer_records'],document_reviewer:['customer_records','documents'],operations:scopes};
@@ -45,7 +68,9 @@ Deno.serve(async(req:Request)=>{
    }
    const {data,error}=await db.rpc('admin_team_change',{p_actor:user.id,p_email:target,p_action:grant?'save':'revoke',p_role:role,p_permissions:selected,p_reason:reason});
    if(error)return reply(503,{error:'Could not update team'});
-   return data?reply(200,{saved:true}):reply(409,{error:'Use an existing verified Truckload account, or refresh the team list.'});
+   if(!data)return reply(409,{error:'Use an existing verified Truckload account, or refresh the team list.'});
+   if(grant&&body.notify===true)return reply(200,{saved:true,delivery:await welcome(db,target)});
+   return reply(200,{saved:true});
   }
   if(['customer_workspace','customer_documents','customer_document'].includes(body.action)){
    const id=body.id;
@@ -126,6 +151,14 @@ Deno.serve(async(req:Request)=>{
    const {data,error:err}=await db.rpc('review_operation',{p_actor:user.id,p_kind:kind,p_id:body.id,p_revision:body.revision,p_status:body.status,p_note:body.note.trim(),p_owner:owner,p_internal:internal});
    if(err)return reply(503,{error:'Review could not be saved'});
    if(!data)return reply(409,{error:'Request changed. Refresh before saving.'});
+   if(kind==='support'&&body.notify===true){
+    const updated=await db.from('support_messages').select('email,customer_update,revision').eq('id',body.id).eq('revision',body.revision+1).maybeSingle();
+    if(updated.error||!updated.data)return reply(200,{saved:true,delivery:'failed'});
+    const row=updated.data,delivery=await sendMail(row.email,'Truckload support | Your message has a reply','A reply from Truckload support',row.customer_update,driverUrl,'Open Truckload','truckload-support-'+body.id+'-'+row.revision);
+    await db.from('support_messages').update({reply_email_delivery:delivery,reply_email_at:delivery==='accepted'?new Date().toISOString():null}).eq('id',body.id).eq('revision',row.revision);
+    return reply(200,{saved:true,delivery});
+   }
+   if(kind==='support')await db.from('support_messages').update({reply_email_delivery:'not_sent',reply_email_at:null}).eq('id',body.id).eq('revision',body.revision+1);
    return reply(200,{saved:true});
   }
   const offset=Number.isSafeInteger(body.offset)&&body.offset>=0?body.offset:0;
@@ -141,7 +174,9 @@ Deno.serve(async(req:Request)=>{
   }
   if(body.action==='support'||body.action==='activity'){
    const table=body.action==='support'?'support_messages':'admin_activity';
-   const {data,error:err,count}=await db.from(table).select('*',{count:'exact'}).order('created_at',{ascending:body.action==='support'}).order('id').range(offset,offset+49);
+   let query=db.from(table).select('*',{count:'exact'});
+   if(body.action==='support'){const status=body.status??'all',search=typeof body.search==='string'?body.search.trim().slice(0,254):'';if(!['all','received','in_review','closed'].includes(status))return reply(400,{error:'Invalid filter'});if(status!=='all')query=query.eq('status',status);if(search)query=query.ilike('email','%'+search.replace(/[\\%_*]/g,c=>'\\'+c)+'%');}
+   const {data,error:err,count}=await query.order('created_at',{ascending:false}).order('id').range(offset,offset+49);
    if(err)return reply(503,{error:'Records unavailable'});
    const rows=await Promise.all((data||[]).map(async r=>{
     if(!r.actor_id)return r;

@@ -29,8 +29,8 @@ test('dashboard navigation is permission-scoped; activity filters, compact custo
  await ctx.load();
  assert.equal(pages.find(p=>p.dataset.adminPage==='dashboard').hidden,false);assert.equal(pages.find(p=>p.dataset.adminPage==='customers').hidden,true);
  nav.find(n=>n.dataset.adminNav==='customers').onclick();assert.equal(pages.find(p=>p.dataset.adminPage==='customers').hidden,false);
- const row=ids.adminDrivers.children[0],view=walk(row).find(n=>n.tag==='button'&&n.textContent==='View records');
- assert.ok(view);await view.onclick();assert.equal(calls.at(-1).action,'customer_workspace');assert.equal(calls.at(-1).id,'driver');assert.ok(walk(row).some(n=>n.textContent==='Loaded workspace'));await view.onclick();assert.ok(!walk(row).some(n=>n.textContent==='Loaded workspace'));
+ const row=ids.adminDrivers.children[0],view=walk(row).find(n=>n.tag==='button'&&n.textContent==='View records →');
+ assert.ok(view);await view.onclick();assert.equal(calls.at(-1).action,'customer_workspace');assert.equal(calls.at(-1).id,'driver');assert.ok(walk(ids.customerDetailContent).some(n=>n.textContent==='Loaded workspace'));assert.equal(ids.customerListView.hidden,true);ids.customerBack.onclick();assert.equal(ids.customerListView.hidden,false);assert.equal(ids.customerDetailContent.children.length,0);
  nav.find(n=>n.dataset.adminNav==='activity').onclick();assert.equal(ids.adminActivity.children.length,2);
  assert.ok(walk(ids.adminActivity).some(n=>n.textContent==='Viewed customer records'));ids.activityKind.value='admin_team';ids.activityKind.onchange();assert.equal(ids.adminActivity.children.length,1);assert.ok(walk(ids.adminActivity).some(n=>n.textContent==='Granted or updated team access'));
  claims={owner:false,permissions:['analytics']};calls.length=0;await ctx.load();assert.deepEqual(calls.map(c=>c.action),['access','metrics']);assert.equal(ids.adminActivity.children.length,0);assert.equal(nav.find(n=>n.dataset.adminNav==='activity').hidden,true);assert.equal(pages.find(p=>p.dataset.adminPage==='dashboard').hidden,false);

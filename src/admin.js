@@ -10,7 +10,7 @@ async function run(action){if(busy)return;busy=true;controls();try{await action(
 async function call(body){const {data,error}=await client.functions.invoke('admin-dashboard',{body});if([401,403].includes(error?.context?.status))clearPrivate();if(error?.context?.status===409&&body.action==='team_save')throw Error('Staff must have an existing verified Truckload account. Check the email or refresh the team list.');if(error||!data)throw Error('Dashboard request was not accepted. Check administrator access and refresh before retrying.');return data;}
 const date=value=>value?new Date(value).toLocaleString():'Not yet';
 const shortDate=value=>value?new Date(value).toLocaleDateString('en-US',{month:'short',day:'numeric',year:'numeric'}):'—';
-let currentPage='dashboard',activityRows=[];
+let currentPage='dashboard',activityRows=[],mailConfigured=false;
 const pageNames={dashboard:'Overview',customers:'Customers',support:'Support inbox',requests:'Removal requests',team:'Team access',activity:'Activity history'};
 function node(tag,text){const e=document.createElement(tag);e.textContent=text;return e;}
 function group(cls,...items){const box=node('div','');box.className=cls;box.append(...items);return box;}
@@ -18,6 +18,7 @@ function badge(label,tone='neutral'){const x=node('span',label);x.className='pil
 function actionButton(label,fn,secondary=false){const b=node('button',label);b.type='button';b.onclick=fn;if(secondary)b.className='secondary';return b;}
 function empty(label){const x=node('div',label);x.className='empty-state';return x;}
 function setPage(page,scroll=true){
+ if(page!==currentPage||page==='customers'&&scroll)closeCustomer();
  const nav=Array.from(document.querySelectorAll('[data-admin-nav]'));if(!nav.some(b=>b.dataset.adminNav===page&&!b.hidden))page='dashboard';
  currentPage=page;for(const b of nav){if(b.dataset.adminNav===page)b.setAttribute('aria-current','page');else b.removeAttribute('aria-current');}
  for(const section of document.querySelectorAll('[data-admin-page]')){section.hidden=section.dataset.adminPage!==page||!!(section.dataset.adminPermission&&!can(section.dataset.adminPermission));}
@@ -28,6 +29,11 @@ for(const b of document.querySelectorAll('[data-admin-nav]'))b.onclick=()=>setPa
 function summaryCard(label,value){return group('summary-item',node('span',label),node('strong',value==null?'—':Number(value).toLocaleString()));}
 function metricCard(label,value,detail='',primary=false){const c=group('metric-card'+(primary?' primary':''),node('h3',label),node('strong',value==null?'—':Number(value).toLocaleString()));if(detail)c.append(node('p',detail));return c;}
 function pageInfo(prefix,start,count){$(prefix+'Page').textContent=count? (start+1)+'–'+Math.min(start+50,count)+' of '+count:'0 records';}
+function closeCustomer(){ $('customerDetailContent').replaceChildren();$('customerDetail').hidden=true;$('customerListView').hidden=false;}
+$('customerBack').onclick=()=>{closeCustomer();window.scrollTo({top:0,behavior:'instant'});};
+function mailLink(email,subject,body,label='Compose email'){const a=node('a',label);a.className='mail-action';a.href='mailto:'+encodeURIComponent(email)+'?subject='+encodeURIComponent(subject)+'&body='+encodeURIComponent(body);return a;}
+const welcomeText=role=>'Welcome to Truckload!\n\nYou have been granted '+(roleNames[role]||'staff')+' access to the Truckload administration dashboard. Sign in with your email and one-time code. You will see only the sections assigned to your role. Please keep customer records confidential. We are glad to have you on the team!\n\nOpen the dashboard: https://lavender333.github.io/truckload/dist/admin.html\n\nTruckload · Know before you go.';
+const deliveryText={accepted:'Email accepted',not_configured:'Email sender not configured',failed:'Email not sent',not_sent:'Not emailed'};
 function addressDetails(r){
  const lines=[r.address_line1,r.address_line2,[r.address_city,r.address_region,r.address_postal_code].filter(Boolean).join(', '),r.address_country].filter(Boolean);
  if(!lines.length)return node('p','Mailing address: —');
@@ -42,17 +48,18 @@ function reviewRow(r,kind){
  const title=kind==='support'?r.topic:r.scope==='account'?'Account deletion':'Backup removal';
  row.append(group('record-head',group('record-id',group('avatar',node('span',kind==='support'?'S':'R')),group('',node('h3',title),node('p',r.email))),badge(reviewStatus[r.status]||'Unknown',r.status==='closed'?'positive':r.status==='in_review'?'warning':'neutral')));
  const meta=node('p',shortDate(r.created_at));meta.className='muted';row.append(meta);
- if(kind==='support'){const message=node('p',r.message);message.className='review-message';row.append(message);if(r.email_delivery==='failed')row.append(badge('Email forwarding failed','warning'));}
+ if(kind==='support'){const message=node('p',r.message);message.className='review-message';row.append(message);if(r.email_delivery==='failed')row.append(badge('Forwarding failed','warning'));if(r.customer_update){const replyBox=group('support-reply',node('small','Last reply'),node('p',r.customer_update));row.append(replyBox);if(r.reply_email_delivery)row.append(badge(deliveryText[r.reply_email_delivery]||'Not emailed',r.reply_email_delivery==='accepted'?'positive':'neutral'));}}
  const detail=node('details','');detail.className='review-details';detail.append(node('summary',kind==='support'&&!can('support_reply')?'View details':'Review'));
  detail.append(node('p','Reference: '+r.id));
  if(kind==='support')detail.append(node('p','Email forwarding: '+r.email_delivery));
  if(kind==='support'&&!can('support_reply')){if(r.customer_update)detail.append(node('p','Customer update: '+r.customer_update));row.append(detail);return row;}
- const select=document.createElement('select');for(const [value,text] of Object.entries(reviewStatus)){const option=node('option',text);option.value=value;select.append(option);}select.value=r.status;
+ const select=document.createElement('select');for(const [value,text] of Object.entries(reviewStatus)){const option=node('option',text);option.value=value;select.append(option);}select.value=kind==='support'&&r.status==='received'?'in_review':r.status;
  const owner=document.createElement('select');for(const [value,text] of [['','Unassigned'],...(administratorEmail?[[administratorEmail,administratorEmail]]:[])]){const option=node('option',text);option.value=value;owner.append(option);}owner.value=r.assigned_owner||'';
  const internal=document.createElement('textarea');internal.maxLength=4000;internal.value=r.internal_note||'';
  const note=document.createElement('textarea');note.maxLength=2000;note.value=(kind==='support'?r.customer_update:r.review_note)||'';
- const save=actionButton('Save review',()=>run(async()=>{if(note.value.trim().length<10)throw Error('Enter a review note of at least 10 characters.');await call({action:'review',kind,id:r.id,revision:r.revision,status:select.value,note:note.value,owner:owner.value,internal:internal.value});await load();$('adminStatus').textContent='Review saved. Customer updated in app; no email sent.';}));
- detail.append(field('Status',select),field('Assigned owner',owner),field('Internal note (private)',internal),field('Customer update (min. 10 characters)',note),...(kind==='removal'?[node('p','Closing a request does not delete records.')]:[]),save);row.append(detail);return row;
+ const notify=document.createElement('input');notify.type='checkbox';notify.setAttribute('aria-label','Email a copy of this reply');notify.checked=kind==='support'&&mailConfigured;notify.disabled=!mailConfigured;notify.dataset.workspaceDisabled=String(!mailConfigured);
+ const save=actionButton(kind==='support'?'Send reply':'Save review',()=>run(async()=>{if(note.value.trim().length<10)throw Error('Enter a review note of at least 10 characters.');const result=await call({action:'review',kind,id:r.id,revision:r.revision,status:select.value,note:note.value,owner:owner.value,internal:internal.value,notify:kind==='support'&&notify.checked});await load();$('adminStatus').textContent=kind==='support'?'Reply saved in app. '+(result.delivery==='accepted'?'Email accepted by sender.':result.delivery==='failed'?'Email failed; use Compose email.':'No email sent; use Compose email if needed.'):'Review saved.';}));
+ detail.append(field('Status',select),field('Assigned owner',owner),field('Internal note (private)',internal),field('Customer update (min. 10 characters)',note),...(kind==='support'?[group('check-row',notify,node('span',mailConfigured?'Email a copy of this reply':'Automatic email is not configured')),...(r.customer_update?[mailLink(r.email,'Truckload support | Your reply',r.customer_update+'\n\nOpen Truckload: https://lavender333.github.io/truckload/dist/','Compose email')]:[])]:[node('p','Closing a request does not delete records.')]),save);row.append(detail);return row;
 }
 async function metrics(){
  $('adminMetrics').replaceChildren();$('metricRows').replaceChildren();$('metricUpdated').textContent='Loading metrics…';
@@ -73,13 +80,12 @@ function customerRow(r){
  row.append(group('record-meta',group('',node('small','Joined'),node('strong',shortDate(r.created_at))),group('',node('small','Last sign-in'),node('strong',shortDate(r.last_sign_in_at)))));
  const details=node('details','');details.className='account-details';details.append(node('summary','Account details'),node('p','Sign-in: '+(disabled?'Disabled':'Enabled')),node('p','Created: '+date(r.created_at)),node('p','Last sign-in: '+date(r.last_sign_in_at)),node('p','Latest backup: '+date(r.saved_at)),...(archived&&r.archived_at?[node('p','Archived: '+date(r.archived_at))]:[]),...(r.phone?[node('p','Phone (unverified): '+r.phone)]:[]),addressDetails(r));
  if(!r.id){row.append(details);return row;}
- const content=node('div','');content.className='customer-record-disclosure';
- const view=actionButton('View records',()=>run(async()=>{
-  if(view.textContent==='Close records'){content.replaceChildren();view.textContent='View records';return;}
+ const view=actionButton('View records →',()=>run(async()=>{
   const data=await call({action:'customer_workspace',id:r.id,documentOffset:0});
-  content.replaceChildren(customerWorkspace(r,data,{call,run,config}));view.textContent='Close records';
+  const profile=group('customer-detail-heading',group('record-id',group('avatar',node('span',initials)),group('',node('h1',r.display_name||'Customer records'),node('p',r.email))),group('record-badges',badge(archived?'Archived':'Active',archived?'neutral':'positive')));
+  $('customerDetailContent').replaceChildren(profile,customerWorkspace(r,data,{call,run,config}));$('customerListView').hidden=true;$('customerDetail').hidden=false;window.scrollTo({top:0,behavior:'instant'});
  }));
- const actions=group('record-actions',view);row.append(actions,content,details);
+ const actions=group('record-actions',view);row.append(actions,details);
  if(!can('owner'))return row;
  const manage=node('details','');manage.className='manage-details';manage.append(node('summary','Manage account'));
  const reason=document.createElement('textarea');reason.maxLength=500;reason.placeholder='Required: explain why (10–500 characters)';
@@ -106,6 +112,7 @@ function customerRow(r){
  manage.append(controls,node('p','Account changes are logged. Records and subscriptions are retained.'));row.append(manage);return row;
 }
 async function overview(){
+ closeCustomer();
  const data=await call({action:'overview',search:$('driverSearch').value.trim(),offset:driverOffset});driverTotal=data.driverTotal;
  const accountCards=$('adminAccountMetrics');accountCards.replaceChildren(metricCard('Registered drivers',data.driverCount,'',true),metricCard('Active profiles',data.activeDrivers??data.driverCount),metricCard('Archived',data.archivedDrivers??0),metricCard('Disabled sign-ins',data.disabledDrivers??0));
  const counts=$('adminCounts');counts.replaceChildren(summaryCard('Cloud backups',data.backupCount),summaryCard('New in 30 days',data.newDrivers),...(data.pendingRequests===undefined?[]:[summaryCard('Open removals',data.pendingRequests)]),...(data.pendingSupport===undefined?[]:[summaryCard('Open support',data.pendingSupport)]));
@@ -115,7 +122,7 @@ async function overview(){
  const list=$('adminDrivers');list.replaceChildren(...(data.drivers.length?data.drivers.map(customerRow):[empty('No matching customers.')]));
 }
 async function requests(){const data=await call({action:'list',offset});total=data.total;$('requestCount').textContent=total+' requests';pageInfo('admin',offset,total);const list=$('adminRequests');list.replaceChildren(...(data.requests.length?data.requests.map(r=>reviewRow(r,'removal')):[empty('No requests on this page.')]));}
-async function support(){const data=await call({action:'support',offset:supportOffset});supportTotal=data.total;$('supportCount').textContent=supportTotal+' messages';pageInfo('support',supportOffset,supportTotal);const list=$('adminSupport');list.replaceChildren(...(data.rows.length?data.rows.map(r=>reviewRow(r,'support')):[empty('No support messages on this page.')]));}
+async function support(){const data=await call({action:'support',offset:supportOffset,search:$('supportSearch').value.trim(),status:$('supportStatusFilter').value||'all'});supportTotal=data.total;$('supportCount').textContent=supportTotal+' messages';pageInfo('support',supportOffset,supportTotal);const list=$('adminSupport');list.replaceChildren(...(data.rows.length?data.rows.map(r=>reviewRow(r,'support')):[empty('No support messages on this page.')]));}
 const auditActions={customer_workspace:'Viewed customer records',customer_documents:'Viewed document list',customer_document:'Opened document preview',view:'Viewed customer',disable:'Disabled sign-in',enable:'Restored sign-in',archive:'Archived account',reactivate:'Reactivated account',edit:'Updated contact information',save:'Granted or updated team access',revoke:'Revoked team access'};
 function activityTitle(r){const d=r.details||{};return r.kind==='customer_account'||r.kind==='admin_team'?(auditActions[d.action]||(d.action?String(d.action).replaceAll('_',' '):'Account activity')):r.kind==='support'?'Reviewed support message':r.kind==='removal'?'Reviewed removal request':'Administrator activity';}
 function renderActivity(){const list=$('adminActivity'),q=$('activitySearch').value.trim().toLowerCase(),kind=$('activityKind').value;const matches=activityRows.filter(r=>(kind==='all'||kind===r.kind)&&[activityTitle(r),r.actor_email,r.item_id,r.created_at,...Object.values(r.details||{})].join(' ').toLowerCase().includes(q));
@@ -151,7 +158,7 @@ $('teamForm').onsubmit=e=>{e.preventDefault();run(async()=>{
  if(reason.length<10||!permissions.length)throw Error('Choose permissions and enter a reason of at least 10 characters.');
  if(permissions.includes('documents')&&!permissions.includes('customer_records')||permissions.includes('support_reply')&&!permissions.includes('support_read'))throw Error('Documents require customer records; replies require support read access.');
  if(!confirm('Grant or update '+roleNames[role]+' access for '+email+'?'))return;
- await call({action:'team_save',email,role,permissions,reason});resetTeam();$('teamEditor').hidden=true;await team();await activity();$('adminStatus').textContent='Team access saved.';
+ const result=await call({action:'team_save',email,role,permissions,reason,notify:!$('teamEmail').readOnly});resetTeam();$('teamEditor').hidden=true;await team();await activity();$('adminStatus').textContent='Team access saved. '+(result.delivery==='accepted'?'Welcome email accepted.':result.delivery?'Welcome email not sent; use Compose welcome.':'');
 });};
 async function team(){
  const {members}=await call({action:'team_list'}),list=$('adminTeamList');list.replaceChildren();
@@ -162,13 +169,13 @@ async function team(){
   const actions=node('div','');actions.className='admin-controls';
   const edit=node('button','Edit access');edit.onclick=()=>{$('teamEditorTitle').textContent='Edit access';$('teamEditor').hidden=false;$('teamEmail').value=member.email;$('teamEmail').readOnly=true;$('teamRole').value=member.role;for(const input of teamInputs())input.checked=member.permissions.includes(input.value);$('teamReason').value='';syncTeamRole();$('teamRole').focus();$('teamForm').scrollIntoView({block:'nearest'});};
   const revoke=node('button','Revoke');revoke.onclick=()=>run(async()=>{const reason=prompt('Reason for revoking access for '+member.email+' (10–500 characters)');if(reason===null)return;if(reason.trim().length<10||reason.length>500)throw Error('Enter a reason of 10–500 characters.');if(!confirm('Revoke administrator access for '+member.email+'? Their customer account will remain active.'))return;await call({action:'team_revoke',email:member.email,reason:reason.trim()});await team();await activity();$('adminStatus').textContent='Staff access revoked.';});
-  actions.append(edit,revoke);row.append(info,actions);list.append(row);
+  const delivery=member.welcome_delivery||'not_sent';info.append(badge(deliveryText[delivery]||'Not emailed',delivery==='accepted'?'positive':'neutral'));if(delivery!=='accepted'){actions.append(mailLink(member.email,'Welcome to the Truckload team',welcomeText(member.role),'Compose welcome'));if(mailConfigured)actions.append(actionButton('Send welcome',()=>run(async()=>{const result=await call({action:'team_notify',email:member.email});await team();$('adminStatus').textContent=result.delivery==='accepted'?'Welcome email accepted.':'Welcome email not sent.';}),true));}actions.append(edit,revoke);row.append(info,actions);list.append(row);
  }
 }
 async function load(){
  const next=await call({action:'access'});
  if(access.owner!==next.owner||access.permissions.join(',')!==next.permissions.join(',')){for(const id of privateIds)$(id).replaceChildren();activityRows=[];$('teamEditor').hidden=true;resetTeam();}
- access=next;
+ access=next;mailConfigured=next.emailConfigured===true;
  updateNavigation();$('adminRole').textContent=access.owner?'Owner':'Staff';
  if(can('analytics'))try{await metrics();}catch(error){if(!can('analytics'))throw error;}
  if(can('customer_records'))await overview();
@@ -180,6 +187,8 @@ $('adminSend').onsubmit=e=>{e.preventDefault();run(async()=>{const {error}=await
 $('adminVerify').onsubmit=e=>{e.preventDefault();run(async()=>{const {data,error}=await client.auth.verifyOtp({email:$('adminEmail').value.trim(),token:$('adminCode').value.trim(),type:'email'});$('adminCode').value='';if(error||!data.user?.email)throw Error('Code could not be verified.');administratorEmail=data.user.email;try{await load();if(can('customer_records'))void outages();$('adminStatus').textContent='';}catch(error){await client.auth.signOut({scope:'local'});clearPrivate();throw error;}});};
 $('adminRefresh').onclick=()=>run(async()=>{await load();if(can('customer_records'))void outages();$('adminStatus').textContent='Dashboard refreshed.';});
 $('metricDays').onchange=()=>run(metrics);
+$('supportLookup').onsubmit=e=>{e.preventDefault();run(async()=>{supportOffset=0;await support();});};
+$('supportStatusFilter').onchange=()=>run(async()=>{supportOffset=0;await support();});
 $('driverLookup').onsubmit=e=>{e.preventDefault();run(async()=>{driverOffset=0;await overview();});};
 for(const direction of ['Previous','Next']){const delta=direction==='Next'?50:-50;
  $('admin'+direction).onclick=()=>run(async()=>{offset=Math.max(0,offset+delta);await requests();});
@@ -187,8 +196,8 @@ for(const direction of ['Previous','Next']){const delta=direction==='Next'?50:-5
  $('support'+direction).onclick=()=>run(async()=>{supportOffset=Math.max(0,supportOffset+delta);await support();});
  $('activity'+direction).onclick=()=>run(async()=>{activityOffset=Math.max(0,activityOffset+delta);await activity();});
 }
-const privateIds=['dashboardLinks','overviewUpdated','driverCount','requestCount','activityCount','supportCount','driversPage','supportPage','adminPage','activityPage','metricChart','adminTeamList','adminMetrics','adminAccountMetrics','metricRows','metricUpdated','adminRequests','adminCounts','adminDrivers','adminHealth','adminSupport','adminActivity','adminOutages'];
-function clearPrivate(){administratorEmail='';access={owner:false,permissions:[]};activityRows=[];currentPage='dashboard';$('adminSession').hidden=true;$('teamEditor').hidden=true;$('activitySearch').value='';$('activityKind').value='all';$('adminRole').textContent='';for(const id of privateIds)$(id).replaceChildren();resetTeam();for(const section of document.querySelectorAll('[data-admin-permission]'))section.hidden=true;$('adminPanel').hidden=true;$('adminAuth').hidden=false;offset=driverOffset=supportOffset=activityOffset=0;$('driverSearch').value='';}
+const privateIds=['customerDetailContent','dashboardLinks','overviewUpdated','driverCount','requestCount','activityCount','supportCount','driversPage','supportPage','adminPage','activityPage','metricChart','adminTeamList','adminMetrics','adminAccountMetrics','metricRows','metricUpdated','adminRequests','adminCounts','adminDrivers','adminHealth','adminSupport','adminActivity','adminOutages'];
+function clearPrivate(){administratorEmail='';access={owner:false,permissions:[]};activityRows=[];currentPage='dashboard';mailConfigured=false;closeCustomer();$('supportSearch').value='';$('supportStatusFilter').value='all';$('adminSession').hidden=true;$('teamEditor').hidden=true;$('activitySearch').value='';$('activityKind').value='all';$('adminRole').textContent='';for(const id of privateIds)$(id).replaceChildren();resetTeam();for(const section of document.querySelectorAll('[data-admin-permission]'))section.hidden=true;$('adminPanel').hidden=true;$('adminAuth').hidden=false;offset=driverOffset=supportOffset=activityOffset=0;$('driverSearch').value='';}
 $('adminSignOut').onclick=()=>run(async()=>{clearPrivate();const {error}=await client.auth.signOut({scope:'local'});if(error)throw error;$('adminStatus').textContent='Signed out.';});
 controls();
 syncTeamRole();
