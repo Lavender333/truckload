@@ -60,3 +60,22 @@ assert.ok(html.includes('id="routeTitle">Route'));
 assert.ok(html.includes('id="loadTitle">Load'));
 assert.equal(nodes.runningExpenses.textContent,vm.runInContext('money(last.cost)',ctx));
 assert.match(nodes.result.innerHTML,/Meets your target|Below your target/);
+
+
+// Visual refresh: live dates, metric math, and search filters use existing saved records.
+nodes.weekDate.value='2026-10-12';nodes.endDate.value='2026-10-18';
+nodes.previousRange.onclick();assert.equal(nodes.weekDate.value,'2026-10-05');assert.equal(nodes.endDate.value,'2026-10-11');
+nodes.nextRange.onclick();assert.equal(nodes.weekDate.value,'2026-10-12');assert.equal(nodes.endDate.value,'2026-10-18');
+vm.runInContext('renderDashboard()',ctx);
+assert.match(nodes.dashboardTotals.innerHTML,/Profit margin/);
+assert.match(nodes.dashboardTotals.innerHTML,/Gross per mile/);
+assert.match(nodes.dashboardTotals.innerHTML,/Where the money goes/);
+const tripRows=[{dataset:{search:'Atlanta Orlando',tripState:'completed',tripPending:'no',tripOutcome:'positive'}},{dataset:{search:'Cleveland Detroit',tripState:'estimate',tripPending:'yes',tripOutcome:'loss'}}];
+nodes.savedList.querySelectorAll=()=>tripRows;
+nodes.tripSearch.value='Cleveland';nodes.tripFilter.value='all';nodes.tripSearch.oninput();assert.equal(tripRows[0].hidden,true);assert.equal(tripRows[1].hidden,false);
+nodes.tripSearch.value='';nodes.tripFilter.value='completed';nodes.tripFilter.onchange();assert.equal(tripRows[0].hidden,false);assert.equal(tripRows[1].hidden,true);
+const fuelRows=[{dataset:{search:'Station one',fuelProduct:'Diesel'}},{dataset:{search:'Station two',fuelProduct:'DEF'}}];
+nodes.transactionList.querySelectorAll=()=>fuelRows;
+nodes.fuelSearch.value='';nodes.fuelFilter.value='DEF';nodes.fuelFilter.onchange();assert.equal(fuelRows[0].hidden,true);assert.equal(fuelRows[1].hidden,false);
+nodes.fuelSearch.value='missing';nodes.fuelSearch.oninput();assert.equal(nodes.fuelNoMatches.hidden,false);
+console.log('PASS: reporting range navigation, earnings visualization, trip and fuel filtering.');
