@@ -777,3 +777,9 @@ html[data-theme="dark"] .recent-header .text-button{color:#ffca68}
  .recent-row{grid-template-columns:minmax(0,1fr) minmax(89px,38%)}
 }
 @media print{#dashboard .earnings-hero{background:none;color:black;min-height:0}#dashboard .earnings-hero::after{display:none}}
+/* Settlement scans: the selected load fills the existing calculator. */
+.settlement-picker{border:1px solid var(--line);border-radius:14px;background:var(--paper);padding:16px;margin:12px 0}
+.settlement-picker h3{margin:0 0 12px;font-size:1.1rem}
+.settlement-picker label{margin-bottom:8px}
+.settlement-picker select{width:100%;min-height:48px}
+#settlementSelection{font-weight:650;color:var(--muted)}

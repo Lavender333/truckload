@@ -57,8 +57,44 @@ function suggestStopAddresses(lines,result){
  }
 }
 
+// Settlement statements can contain multiple loads; never mistake statement totals for a load rate.
+function suggestSettlement(text){
+ const result={documentKind:'settlement',origin:'',destination:'',pay:'',miles:'',loadNumber:'',loads:[],warnings:[]};
+ const states='AL|AK|AZ|AR|CA|CO|CT|DE|DC|FL|GA|HI|ID|IL|IN|IA|KS|KY|LA|ME|MD|MA|MI|MN|MS|MO|MT|NE|NV|NH|NJ|NM|NY|NC|ND|OH|OK|OR|PA|RI|SC|SD|TN|TX|UT|VT|VA|WA|WV|WI|WY';
+ const city="[A-Za-zÀ-ÿ][A-Za-zÀ-ÿ .’'-]{0,70}?";
+ const date='(\\d{1,2}/\\d{1,2}/(?:\\d{4}|\\d{2}))';
+ const amount='\\$?\\s*([\\d,]+(?:\\.\\d{1,2})?)';
+ const row=new RegExp('^('+city+')\\s*,?\\s+('+states+')\\s+('+city+')\\s*,?\\s+('+states+')\\s+Loaded\\s+([\\d,]+(?:\\.\\d{1,2})?)\\s+[A-Z0-9-]+\\s+'+date+'\\s+'+date+'\\s+'+amount+'\\s+([\\d.]+)\\s*%\\s+'+amount+'\\s*$','i');
+ const numeric=s=>Number(s.replace(/,/g,''));
+ const iso=s=>{const [m,d,y]=s.split('/').map(Number),year=y<100?2000+y:y;const value=new Date(Date.UTC(year,m-1,d));return value.getUTCFullYear()===year&&value.getUTCMonth()===m-1&&value.getUTCDate()===d?value.toISOString().slice(0,10):'';};
+ const byId=new Map(),conflicts=new Set();let id='',unread=0;
+ for(const line of text.split(/\r?\n/).map(s=>s.trim())){
+  const marker=line.match(/^SETTLEMENT\s+([A-Z0-9][A-Z0-9_-]{1,59})\s*$/i);
+  if(marker){id=marker[1];continue;}
+  // A row must match the complete settlement table and have a preceding order number.
+  if(!id)continue;
+  if(/^(?:ORDER TOTAL|Driver Deductions|RECURRING DEDUCTIONS|DEDUCTIONS|PAY SUMMARY|DISPATCH SUMMARY|ESCROW ACTIVITY|YTD SUMMARY|\d{1,2}\/\d{1,2}\/\d{4}\s)/i.test(line)){id='';continue;}
+  const match=line.match(row);
+  if(!match){if(/\bLoaded\s+[\d,]/i.test(line))unread++;continue;}
+  const [,from,fromState,to,toState,mileText,pickupDate,deliveryDate,grossText,percentText,driverText]=match;
+  const miles=numeric(mileText),pay=numeric(grossText),driverPay=numeric(driverText),driverPercent=numeric(percentText);
+  const shipDate=iso(pickupDate),deliveredDate=iso(deliveryDate);
+  if(!shipDate||!deliveredDate||shipDate>deliveredDate||!Number.isFinite(miles)||miles<=0||!Number.isFinite(pay)||pay<=0||!Number.isFinite(driverPay)||driverPay<0||driverPay>pay||!Number.isFinite(driverPercent)||driverPercent<0||driverPercent>100||Math.abs(pay*driverPercent/100-driverPay)>0.02){unread++;continue;}
+  const load={loadNumber:id,origin:from.trim()+', '+fromState.toUpperCase(),destination:to.trim()+', '+toState.toUpperCase(),miles,pay,shipDate,deliveredDate,driverPay,driverPercent,notes:'Settlement load '+id+' · Ship date '+shipDate+' · Delivery date '+deliveredDate+' · Driver pay $'+driverPay.toFixed(2)+' ('+driverPercent+'% of gross), before other statement deductions. Confirm company deductions, days and empty miles.'};
+  if(byId.has(id)&&JSON.stringify(byId.get(id))!==JSON.stringify(load)){conflicts.add(id);byId.delete(id);}
+  else if(!conflicts.has(id))byId.set(id,load);
+  id='';
+ }
+ result.loads=[...byId.values()];
+ if(unread||conflicts.size)result.warnings.push('Some load rows could not be verified. Check the original statement for missing or conflicting loads.');
+ if(!result.loads.length)result.warnings.push('No individual load rows could be safely extracted. Enter load details manually from the original statement.');
+ if(/\bCAD\b|C\$|Canadian dollars/i.test(text)){result.loads=[];result.warnings.push('Possible Canadian-dollar amount. This calculator requires USD.');}
+ return result;
+}
+
 function suggest(raw){
  const text=String(raw).replace(/\u00a0/g,' ').replace(/[–—]/g,'-');
+ if(/\b(?:owner[ -]?operator\s+settlement|settlement\s+summary|settlement\s+statement)\b/i.test(text))return suggestSettlement(text);
  // Split common inline labels without treating arbitrary numbers as rates.
  const normalized=text.replace(/\s{2,}(?=(?:total(?: carrier)? (?:pay|rate)|pickup|pick up|delivery|destination|loaded miles|load #)\s*[:#])/gi,'\n');
  const lines=normalized.split(/\r?\n/).map(s=>s.trim()).filter(Boolean),result={origin:'',destination:'',pay:'',miles:'',loadNumber:'',warnings:[]};
@@ -94,3 +130,4 @@ function suggest(raw){
 function detectType(bytes){const a=Array.from(bytes.slice(0,12)),str=String.fromCharCode(...a);if(str.startsWith('%PDF-'))return'application/pdf';if(a[0]===255&&a[1]===216&&a[2]===255)return'image/jpeg';if(a.slice(0,8).join(',')==='137,80,78,71,13,10,26,10')return'image/png';if(str.startsWith('RIFF')&&str.slice(8,12)==='WEBP')return'image/webp';return null;}
 const api={suggest,detectType};if(typeof module!=='undefined'&&module.exports)module.exports=api;else root.RateconCore=api;
 })(typeof globalThis!=='undefined'?globalThis:this);
+

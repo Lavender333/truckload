@@ -31,3 +31,36 @@ assertStops('Pickup: Columbus, OH\nDelivery: Chicago, IL\nTotal rate: $2500\nLoa
 const incomplete=assertStops('Pickup 1: 100 Main Street, Columbus, OH 43215\nPickup 2: Columbus, OH 43215\nDelivery: 200 Lake Road, Chicago, IL 60601',{origin:'',pickupAddress:''});
 assert.ok(incomplete.warnings.length);
 console.log('PASS: full street/unit, inline address, Canadian postal codes, numbered stops, broker isolation, missing cities and ambiguous multi-stop route.');
+
+
+// Synthetic settlement fixture: statement summaries are not individual load rates.
+const settlementExample = [
+ 'Owner Operator Settlement Summary',
+ 'Origin Destination Loaded Miles Tractor Ship DT Delivery DT Gross Pay Rate Net Pay',
+ 'SETTLEMENT DEMO101',
+ 'COLUMBUS OH DETROIT MI Loaded 210.0 T12 11/5/26 11/6/26 $1,000.00 75.00% $750.00',
+ 'ORDER TOTAL $750.00',
+ 'SETTLEMENT DEMO102',
+ 'CINCINNATI OH NASHVILLE TN Loaded 290.5 T12 11/7/2026 11/8/2026 $1,200.00 75.00% $900.00',
+ 'ORDER TOTAL $900.00',
+ 'TOTAL GROSS EARNINGS: $1,650.00',
+ 'NET PAY: $1,341.00',
+ 'TOTAL MILES: 500.5'
+].join('\n');
+const settlement=r.suggest(settlementExample);
+assert.equal(settlement.documentKind,'settlement');
+assert.equal(settlement.loads.length,2);
+assert.equal(settlement.pay,'','A statement total must not fill one trip.');
+assert.deepEqual(settlement.loads.map(l=>[l.loadNumber,l.origin,l.destination,l.pay,l.miles,l.driverPay,l.shipDate,l.deliveredDate]),[
+ ['DEMO101','COLUMBUS, OH','DETROIT, MI',1000,210,750,'2026-11-05','2026-11-06'],
+ ['DEMO102','CINCINNATI, OH','NASHVILLE, TN',1200,290.5,900,'2026-11-07','2026-11-08']
+]);
+assert.equal(settlement.loads[0].pickupAt,undefined,'No appointment time is fabricated.');
+assert.equal(r.suggest(settlementExample+'\n'+settlementExample).loads.length,2,'Repeated pages deduplicate.');
+const conflict=r.suggest(settlementExample+'\nSETTLEMENT DEMO101\nCOLUMBUS OH DETROIT MI Loaded 210.0 T12 11/5/26 11/6/26 $2,000.00 75.00% $1,500.00');
+assert.equal(conflict.loads.length,1);assert.ok(conflict.warnings.length);
+const unsupported=r.suggest('Owner Operator Settlement Summary\nTotal rate: $10000\nTotal Miles: 700');
+assert.equal(unsupported.loads.length,0);assert.equal(unsupported.pay,'');assert.equal(unsupported.miles,'');assert.ok(unsupported.warnings.length);
+const mismatched=r.suggest(settlementExample.replace('$750.00',' $760.00'));
+assert.equal(mismatched.loads.length,1);assert.ok(mismatched.warnings.length);
+console.log('PASS: multi-load statements, gross vs driver pay, no summary substitution, invalid rows and duplicate/conflicting IDs.');
