@@ -27,6 +27,7 @@ for (const scenario of ['success', 'http error', 'provider rejection', 'network 
   assert.equal(JSON.parse(request.options.body).message, 'Test message');
   assert.equal(button.disabled, false);
   assert.equal(reset, scenario === 'success');
-  assert.match(status.textContent, scenario === 'success' ? /was submitted/ : scenario === 'timeout' ? /not confirmed/ : /could not confirm/);
+  assert.match(status.textContent, scenario === 'success' ? /Message received\. Select View support replies/ : scenario === 'timeout' ? /not confirmed/ : /could not confirm/);
  });
 }
+
