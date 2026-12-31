@@ -20,6 +20,7 @@ async function start({ios=true,apple=false,appleResult={status:'cancelled'},init
    getSession:async()=>({data:{session:initialSession?{user}:null}}),
    onAuthStateChange:()=>({data:{subscription:{unsubscribe(){}}}}),
    getUser:async()=>({data:{user}}),
+   signInWithPassword:async args=>{calls.push(['passwordSignIn',args]);return {data:{user}};},
    signInWithOtp:async args=>{calls.push(['otp',args]);return {data:{}};},
    verifyOtp:async args=>{calls.push(['verify',args]);return {data:{user}};},
    updateUser:async args=>{calls.push(['password',args]);return {data:{user}};},
@@ -213,4 +214,29 @@ test('production web and iOS workspace require fresh production entitlement',asy
  }
  const sandbox=await start({ios:true,paid:true,store:true,workspace:true,initialSession:true,initialActive:true,environment:'Sandbox'});
  assert.ok(!sandbox.calls.some(c=>c[0]==='workspace'));
+});
+
+test('native email option supports password credentials without OTP and does not unlock unpaid workspace',async()=>{
+ const { $,calls,submit }=await start({ios:true,paid:true,store:true,workspace:true,environment:'Production'});
+ $('nativeContinueEmail').onclick();
+ assert.equal($('webAuthChoices').hidden,false);
+ $('cloudChooseSignIn').onclick();
+ assert.equal($('cloudPasswordLogin').hidden,false);
+ assert.equal($('cloudCodeFlow').hidden,true);
+ $('cloudLoginEmail').value='review@example.test';$('cloudLoginPassword').value='Example-only-password';
+ await submit('cloudPasswordLogin');
+ assert.deepEqual(JSON.parse(JSON.stringify(calls.find(c=>c[0]==='passwordSignIn')[1])),{email:'review@example.test',password:'Example-only-password'});
+ assert.ok(!calls.some(c=>c[0]==='otp'||c[0]==='workspace'));
+ assert.equal($('cloudLoginPassword').value,'');
+ assert.equal($('cloudSignedIn').hidden,false);
+});
+test('native password reset still uses email code and requires setting a new password',async()=>{
+ const {$,calls,submit}=await start();
+ $('nativeContinueEmail').onclick();$('cloudChooseSignIn').onclick();
+ $('cloudLoginEmail').value=user.email;$('cloudForgotPassword').onclick();
+ assert.equal($('cloudCodeFlow').hidden,false);
+ await submit('cloudSendCode');
+ assert.equal(calls[0][1].options.shouldCreateUser,false);
+ $('cloudCode').value='123456';await submit('cloudVerifyCode');
+ assert.equal($('cloudSetPassword').hidden,false);
 });
