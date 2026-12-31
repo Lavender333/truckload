@@ -8,7 +8,13 @@ get() { /usr/libexec/PlistBuddy -c "Print :$1" "$app/Info.plist"; }
 [[ "$(get CFBundleIdentifier)" == 'online.truelavender.truckload' ]]
 bash "$(dirname "$0")/check-ios-archive-versions.sh" "$(get DTSDKName)" "$(get MinimumOSVersion)"
 [[ "$(get DTPlatformName)" == iphoneos ]]
-[[ "$(get TruckloadSubscriptionsEnabled)" == false ]] || { echo "Sandbox subscriptions enabled; not a public release candidate." >&2; exit 1; }
+if [[ "${2:-}" == "--paid-review" ]]; then
+  [[ "$(get TruckloadSubscriptionsEnabled)" == true && "$(get TruckloadSubscriptionSandboxOnly)" == false ]]
+  grep -Fq '"billingMode":"Production"' "$app/public/cloud-config.js"
+  [[ -f "$app/public/account-workspace.js" && -f "$app/public/account-sync.js" ]]
+else
+  [[ "$(get TruckloadSubscriptionsEnabled)" == false ]]
+fi
 installer="$(get CFBundleExecutable)"
 [[ -f "$app/$installer" && -f "$app/public/index.html" ]]
 codesign --verify --deep --strict --verbose=2 "$app"
@@ -19,3 +25,4 @@ grep -qx 'TeamIdentifier=24YM7QGF6R' <<< "$details"
 grep -q '^Authority=' <<< "$details"
 echo "Signed archive locally validated (bundle, SDK, minimum iOS, web assets, signature, team)."
 echo 'Distribution signing and Apple server validation must be verified in Organizer.'
+
