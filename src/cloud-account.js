@@ -76,7 +76,8 @@ function render() {
   $('nativeWelcome').hidden = !isNative || emailExpanded;
   $('nativeAppleAuth').hidden = !appleEnabled;
   $('nativeEmailBack').hidden = !isNative || !emailExpanded;
-  $('webAuthChoices').hidden = isNative;
+  $('webAuthChoices').hidden = isNative && !emailExpanded;
+  $('cloudChooseCreate').textContent=isNative?'Use email code':'Continue with email';
   if($('webSignInTitle'))$('webSignInTitle').hidden=isNative;
   if($('webSocial'))$('webSocial').hidden=isNative||(!external.apple&&!external.google);
   for(const provider of ['apple','google'])if($('webOAuth'+provider))$('webOAuth'+provider).hidden=external[provider]!==true;
@@ -100,13 +101,13 @@ function render() {
   $('cloudSignedIn').hidden = !user || settingPassword;
   $('cloudSetPassword').hidden = !settingPassword;
   $('cloudAuthForms').hidden = !!user || settingPassword;
-  $('cloudPasswordLogin').hidden = isNative || authMode !== 'signin';
+  $('cloudPasswordLogin').hidden = authMode !== 'signin' || (isNative && !emailExpanded);
   $('cloudCodeFlow').hidden = authMode === 'signin' || (isNative && !emailExpanded);
   $('cloudSendCode').hidden = !!pendingEmail;
   $('cloudVerifyCode').hidden = !pendingEmail;
   $('cloudChooseCreate').setAttribute('aria-pressed',String(authMode==='create'||authMode==='email'));
   $('cloudChooseSignIn').setAttribute('aria-pressed',String(authMode==='signin'));
-  $('cloudAuthIntro').textContent=isNative?'Enter your email to receive a sign-in code. We’ll create your account if you’re new.':authMode==='create'||authMode==='email'?'Enter your email to receive a sign-in code. We’ll create your account if you’re new.':authMode==='reset'?'Get an email code to reset your password.':'Sign in to access your Truckload account.';
+  $('cloudAuthIntro').textContent=authMode==='create'||authMode==='email'?'Enter your email to receive a sign-in code. We’ll create your account if you’re new.':authMode==='reset'?'Get an email code to reset your password.':'Sign in to access your Truckload account.';
   const name=[accountProfile?.first_name,accountProfile?.last_name].filter(Boolean).join(' ');
   $('cloudIdentity').textContent = user ? name||user.email||'Apple account' : '';
   $('accountEmail').hidden=!user||!name||!user.email;
@@ -202,7 +203,7 @@ function download(payload) {
   document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(url), 10000);
 }
 function chooseAuth(mode){
- if(busy||isNative)return;authMode=mode;pendingEmail='';$('cloudCode').value='';$('cloudLoginPassword').value='';$('cloudAuthMode').value=mode;
+ if(busy||(isNative&&!emailExpanded))return;authMode=mode;pendingEmail='';$('cloudCode').value='';$('cloudLoginPassword').value='';$('cloudAuthMode').value=mode;
  status.textContent='';render();
 }
 $('nativeContinueEmail').onclick=()=>{
@@ -211,7 +212,7 @@ $('nativeContinueEmail').onclick=()=>{
 };
 $('nativeEmailBack').onclick=()=>{
  if(busy||!isNative)return;
- emailExpanded=false;pendingEmail='';$('cloudCode').value='';$('cloudCodeDestination').textContent='';status.textContent='';render();$('nativeContinueEmail').focus();
+ emailExpanded=false;authMode='email';pendingEmail='';$('cloudLoginPassword').value='';$('cloudCode').value='';$('cloudCodeDestination').textContent='';status.textContent='';render();$('nativeContinueEmail').focus();
 };
 $('cloudChooseCreate').onclick=()=>chooseAuth('email');
 $('cloudChooseSignIn').onclick=()=>chooseAuth('signin');
@@ -259,8 +260,8 @@ async function signedIn(message='Signed in. Loading your account.') {
 $('cloudPasswordLogin').onsubmit=event=>{event.preventDefault();run(async()=>{
  const {data,error}=await client.auth.signInWithPassword({email:$('cloudLoginEmail').value.trim(),password:$('cloudLoginPassword').value});
  $('cloudLoginPassword').value='';
- if(error||!data.user)throw Error('Could not sign in. Check your email and password, or use Set or reset password.');
- user=data.user;settingPassword=false;await signedIn();
+ if(error||!data.user||data.user.is_anonymous)throw Error('Could not sign in. Check your email and password, or use Set or reset password.');
+ user=data.user;settingPassword=false;emailExpanded=false;await signedIn();
 });};
 $('cloudSetPassword').onsubmit=event=>{event.preventDefault();run(async()=>{
  const password=$('cloudNewPassword').value;
