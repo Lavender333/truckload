@@ -3,7 +3,34 @@ const headers={'Access-Control-Allow-Origin':'*','Access-Control-Allow-Headers':
 const reply=(status:number,body:object)=>new Response(JSON.stringify(body),{status,headers});
 const emailRoles:Record<string,string>={analyst:'Analytics Analyst',support:'Support Specialist',records_reviewer:'Records Reviewer',document_reviewer:'Document Reviewer',operations:'Operations Manager',custom:'Custom permissions'};
 const adminUrl='https://lavender333.github.io/truckload/dist/admin.html',driverUrl='https://lavender333.github.io/truckload/dist/';
-const emailReady=()=>!!(Deno.env.get('RESEND_API_KEY')&&Deno.env.get('TRUCKLOAD_EMAIL_FROM'));
+const gmailReady=()=>!!((Deno.env.get('TRUCKLOAD_GMAIL_SECRET')||'').length>=32&&/^https:\/\/script\.google\.com\/macros\/s\/[A-Za-z0-9_-]+\/exec$/.test(Deno.env.get('TRUCKLOAD_GMAIL_URL')||''));
+const selectedProvider=()=>Deno.env.get('TRUCKLOAD_MAIL_PROVIDER')||'gmail';
+const mailProvider=()=>selectedProvider()==='gmail'?(gmailReady()?'gmail':'auth'):selectedProvider()==='resend'&&Deno.env.get('RESEND_API_KEY')&&Deno.env.get('TRUCKLOAD_EMAIL_FROM')?'resend':'auth';
+const emailReady=()=>mailProvider()!=='auth';
+async function gmailBridge(payload:object){
+ if(!gmailReady())return {ok:false};
+ try{
+  const ts=Date.now(),body=JSON.stringify(payload),encoder=new TextEncoder();
+  const key=await crypto.subtle.importKey('raw',encoder.encode(Deno.env.get('TRUCKLOAD_GMAIL_SECRET')!),{name:'HMAC',hash:'SHA-256'},false,['sign']);
+  const signature=Array.from(new Uint8Array(await crypto.subtle.sign('HMAC',key,encoder.encode(ts+'.'+body))),x=>x.toString(16).padStart(2,'0')).join('');
+  const res=await fetch(Deno.env.get('TRUCKLOAD_GMAIL_URL')!,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({ts,payload:body,signature}),signal:AbortSignal.timeout(20000)});
+  if(!res.ok)return {ok:false};const result=await res.json();return result&&typeof result==='object'?result:{ok:false};
+ }catch{return {ok:false};}
+}
+async function gmailRefresh(db:any){
+ if(mailProvider()!=='gmail')return false;
+ const {data,error}=await db.rpc('admin_gmail_welcome_pending');
+ if(error||!Array.isArray(data))return false;
+ const result=await gmailBridge(data.length?{action:'status',attempts:data}:{action:'health'});
+ if(!result.ok)return false;
+ const allowed=new Map(data.map(a=>[a.id,a]));
+ for(const event of Array.isArray(result.events)?result.events:[]){
+  const a:any=allowed.get(event.id);
+  if(!a||a.email!==event.email||a.provider_id!==event.provider_id||!['bounced','delayed','delivered'].includes(event.status)||!Number.isFinite(Date.parse(event.event_at)))continue;
+  const r=await db.rpc('admin_gmail_welcome_event',{p_attempt:a.id,p_email:a.email,p_provider_id:a.provider_id,p_status:event.status,p_event_at:event.event_at});if(r.error)return false;
+ }
+ return !result.partial;
+}
 const htmlEscape=(x:string)=>x.replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]||c));
 // A provider receipt records acceptance; only signed delivery events confirm delivery.
 async function sendMail(to:string,subject:string,heading:string,paragraph:string,url:string,button:string,key:string,attempt?:string):Promise<{status:string,id:string|null}>{
@@ -11,6 +38,10 @@ async function sendMail(to:string,subject:string,heading:string,paragraph:string
  if(typeof to!=='string'||to.length>254||!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(to))return {status:'failed',id:null};
  const text=heading+'\n\n'+paragraph+'\n\n'+button+': '+url+'\n\nTruckload · Know before you go.';
  const html='<div style="display:none;max-height:0;overflow:hidden;opacity:0">'+htmlEscape(subject)+'</div><table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#f1f4f7;font-family:Arial,sans-serif;color:#172536"><tr><td align="center" style="padding:28px 12px"><table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width:560px;background:#fff;border:1px solid #dbe2e9;border-radius:16px;overflow:hidden"><tr><td style="background:#142635;padding:25px 28px;border-bottom:4px solid #f8b940;color:white"><table role="presentation" cellpadding="0" cellspacing="0"><tr><td style="background:#f8b940;color:#142635;border-radius:10px;padding:10px 13px;font-size:22px;font-weight:bold">◆</td><td style="padding-left:13px;font-size:26px;font-weight:bold">Truckload<br><span style="font-size:12px;font-weight:normal;color:#c6d0dc">Know before you go.</span></td></tr></table></td></tr><tr><td style="padding:30px 28px"><h1 style="font-size:26px;line-height:1.2;margin:0 0 18px;color:#142635">'+htmlEscape(heading)+'</h1><p style="font-size:16px;line-height:1.7;white-space:pre-wrap;margin:0 0 25px">'+htmlEscape(paragraph)+'</p><table role="presentation" cellpadding="0" cellspacing="0"><tr><td style="background:#f8b940;border-radius:9px"><a href="'+htmlEscape(url)+'" style="display:inline-block;color:#142635;padding:15px 24px;font-weight:bold;text-decoration:none;font-size:16px">'+htmlEscape(button)+'</a></td></tr></table><p style="font-size:13px;color:#596b7a;margin:24px 0 0;line-height:1.6">Need help? Reply to this email to contact Truckload.</p></td></tr><tr><td style="background:#f7f9fb;border-top:1px solid #e1e6ed;padding:18px 28px;font-size:12px;color:#596b7a;line-height:1.6">Truckload · Know before you go.</td></tr></table></td></tr></table>';
+ if(mailProvider()==='gmail'){
+  const result=await gmailBridge({action:'send',key,to,subject,text,html});
+  return {status:result.ok?'sent':'failed',id:typeof result.id==='string'?result.id:null};
+ }
  try{const response=await fetch('https://api.resend.com/emails',{method:'POST',signal:AbortSignal.timeout(8000),headers:{Authorization:'Bearer '+Deno.env.get('RESEND_API_KEY'),'Content-Type':'application/json','Idempotency-Key':key},body:JSON.stringify({from:Deno.env.get('TRUCKLOAD_EMAIL_FROM'),to:[to],subject,text,html,reply_to:'truckload464@gmail.com',...(attempt?{tags:[{name:'truckload_welcome_attempt',value:attempt}]}:{})})});if(!response.ok)return {status:'failed',id:null};const result=await response.json().catch(()=>({}));return {status:'accepted',id:typeof result.id==='string'?result.id:null};}catch{return {status:'failed',id:null};}
 }
 async function staffWelcome(db:any,target:string,resend=false){
@@ -18,7 +49,7 @@ async function staffWelcome(db:any,target:string,resend=false){
  if(started.error||!started.data)return {delivery:'failed'};
  const m=started.data;
  if(!m.attempt_id)return m;
- const attempt=m.attempt_id,provider=emailReady()?'resend':'auth';
+ const attempt=m.attempt_id,provider=mailProvider();
  let delivery='failed',providerId=null,identity=m.user_id||null;
  try{
   if(!m.pending){
@@ -39,11 +70,11 @@ async function staffWelcome(db:any,target:string,resend=false){
       delivery=result.status;providerId=result.id;
      }
     }
-   }else{
+   }else if(selectedProvider()==='auth'){
     const {data,error}=await db.auth.admin.inviteUserByEmail(m.email,{redirectTo:adminUrl,data:{truckload_invited:true,staff_role:emailRoles[m.role]||'Staff'}});
     if(!error&&data?.user?.id&&data.user.email?.toLowerCase()===m.email&&(!identity||identity===data.user.id)){identity=data.user.id;delivery='accepted';}
-   }
-   const recorded=await db.rpc('admin_invite_delivery',{p_email:m.email,p_invite:m.id,p_user:identity,p_delivery:delivery});
+   }else delivery='not_configured';
+   const recorded=await db.rpc('admin_invite_delivery',{p_email:m.email,p_invite:m.id,p_user:identity,p_delivery:delivery==='sent'?'accepted':delivery});
    if(recorded.error)delivery='failed';
   }
  }catch{delivery='failed';}
@@ -79,9 +110,10 @@ Deno.serve(async(req:Request)=>{
   if(!scope)return reply(400,{error:'Unknown action'});
   if(!allowed(scope)||(scope==='documents'&&!allowed('customer_records'))||(scope==='support_reply'&&!allowed('support_read')))return reply(403,{error:'Permission denied'});
   if(body.action==='team_list'){
+   const trackingConfigured=mailProvider()==='gmail'?await gmailRefresh(db):!!Deno.env.get('RESEND_WEBHOOK_SECRET');
    const {data,error}=await db.rpc('admin_team_delivery_list');
    if(error)return reply(503,{error:'Team unavailable'});
-   return reply(200,{members:data||[],trackingConfigured:!!Deno.env.get('RESEND_WEBHOOK_SECRET')});
+   return reply(200,{members:data||[],trackingConfigured,mailProvider:mailProvider()});
   }
   if(body.action==='team_notify'){
    const target=typeof body.email==='string'?body.email.trim().toLowerCase():'';
@@ -190,7 +222,7 @@ Deno.serve(async(req:Request)=>{
    if(kind==='support'&&body.notify===true){
     const updated=await db.from('support_messages').select('email,customer_update,revision').eq('id',body.id).eq('revision',body.revision+1).maybeSingle();
     if(updated.error||!updated.data)return reply(200,{saved:true,delivery:'failed'});
-    const row=updated.data,delivery=(await sendMail(row.email,'Truckload support | Your message has a reply','A reply from Truckload support',row.customer_update,driverUrl,'Open Truckload','truckload-support-'+body.id+'-'+row.revision)).status;
+    const row=updated.data,result=await sendMail(row.email,'Truckload support | Your message has a reply','A reply from Truckload support',row.customer_update,driverUrl,'Open Truckload','truckload-support-'+body.id+'-'+row.revision),delivery=result.status==='sent'?'accepted':result.status;
     await db.from('support_messages').update({reply_email_delivery:delivery,reply_email_at:delivery==='accepted'?new Date().toISOString():null}).eq('id',body.id).eq('revision',row.revision);
     return reply(200,{saved:true,delivery});
    }

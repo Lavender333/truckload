@@ -1,12 +1,12 @@
 const {test}=require('node:test'),assert=require('node:assert/strict'),fs=require('node:fs'),vm=require('node:vm'),{transformSync}=require('esbuild');
 const owner={id:'owner',email:'truckload464@gmail.com',email_confirmed_at:'now'},staff={id:'staff',email:'staff@example.test',email_confirmed_at:'now'};
 const id='11111111-1111-4111-8111-111111111111';
-async function harness({configured=true,actor=owner,accepted=false,providerOK=true,conflict=false}={}){
- let serve,attempts=0;const sends=[],calls=[];const member={user_id:staff.id,email:staff.email,role:'support',updated_at:'2026-12-29',welcome_delivery:accepted?'accepted':'not_sent'};
+async function harness({configured=true,actor=owner,accepted=false,providerOK=true,conflict=false,gmail=false}={}){
+ let serve,attempts=0;const secret='unit-test-only-shared-key-1234567890';const sends=[],calls=[];const member={user_id:staff.id,email:staff.email,role:'support',updated_at:'2026-12-29',welcome_delivery:accepted?'accepted':'not_sent'};
  const db={auth:{getUser:async()=>({data:{user:actor}}),admin:{getUserById:async()=>({data:{user:staff}})}},rpc:async(name,args)=>{calls.push(['rpc',name,args]);return {data:conflict?false:name==='admin_team_prepare'?'active':name==='admin_welcome_begin'?(accepted&&!args.p_resend?{delivery:'accepted',skipped:true}:{...member,id:member.user_id,pending:false,attempt_id:'attempt-'+(++attempts)}):name==='admin_welcome_finish'?args.p_status:true,error:null};},
  from(table){let mode='select';const q={then(resolve){return Promise.resolve({data:mode==='update'?null:table==='admin_team_members'?(actor===owner?member:{permissions:['support_read']}):table==='support_messages'?{email:'verified-customer@example.test',customer_update:'Thanks <script> for your message',revision:2}:null,error:null}).then(resolve);}};for(const fn of ['select','eq','maybeSingle','update','ilike','order','range'])q[fn]=(...args)=>{if(fn==='update')mode='update';calls.push([table,fn,...args]);return q;};return q;}};
  const src=fs.readFileSync('supabase/functions/admin-dashboard/index.ts','utf8').replace(/^import .*\n/,'');
- vm.runInNewContext(transformSync(src,{loader:'ts',format:'cjs'}).code,{createClient:()=>db,Request,Response,Promise,AbortSignal,fetch:async(url,opts)=>{sends.push({url,headers:opts.headers,body:JSON.parse(opts.body)});return {ok:providerOK,json:async()=>({id:'provider-id'})};},Deno:{env:{get:key=>configured&&['RESEND_API_KEY','TRUCKLOAD_EMAIL_FROM'].includes(key)?'configured-test':undefined},serve:h=>serve=h}});
+ vm.runInNewContext(transformSync(src,{loader:'ts',format:'cjs'}).code,{createClient:()=>db,Request,Response,Promise,AbortSignal,TextEncoder,Uint8Array,crypto:require('node:crypto').webcrypto,fetch:async(url,opts)=>{sends.push({url,headers:opts.headers,body:JSON.parse(opts.body)});if(gmail){const envelope=JSON.parse(opts.body);assert.equal(envelope.signature,require('node:crypto').createHmac('sha256',secret).update(envelope.ts+'.'+envelope.payload).digest('hex'));return {ok:providerOK,json:async()=>({ok:providerOK,id:'<gmail-id@gmail.com>'})};}return {ok:providerOK,json:async()=>({id:'provider-id'})};},Deno:{env:{get:key=>key==='TRUCKLOAD_MAIL_PROVIDER'?(gmail?'gmail':'resend'):gmail&&key==='TRUCKLOAD_GMAIL_SECRET'?secret:gmail&&key==='TRUCKLOAD_GMAIL_URL'?'https://script.google.com/macros/s/mock/exec':configured&&['RESEND_API_KEY','TRUCKLOAD_EMAIL_FROM'].includes(key)?'configured-test':undefined},serve:h=>serve=h}});
  return {send:body=>serve(new Request('https://example.test',{method:'POST',headers:{Authorization:'Bearer test'},body:JSON.stringify(body)})),sends,calls};
 }
 test('staff welcome sends only after successful grant to verified team member; recipient and link are server controlled',async()=>{
@@ -25,4 +25,10 @@ test('support email uses saved recipient and customer-visible note after success
  const r=await h.send(body);assert.equal(r.status,200);assert.equal((await r.json()).delivery,'accepted');assert.equal(h.sends[0].body.to[0],'verified-customer@example.test');assert.doesNotMatch(JSON.stringify(h.sends[0].body),/PRIVATE STAFF NOTE|attacker@example.test/);assert.match(h.sends[0].body.html,/&lt;script&gt;/);assert(h.calls.some(x=>x[0]==='support_messages'&&x[1]==='update'&&x[2].reply_email_delivery==='accepted'));
  const readOnly=await harness({actor:staff});assert.equal((await readOnly.send(body)).status,403);assert.equal(readOnly.sends.length,0);
  const conflict=await harness({conflict:true});assert.equal((await conflict.send(body)).status,409);assert.equal(conflict.sends.length,0);
+});
+
+test('Gmail provider accepts signed branded welcome and records sent, not delivered',async()=>{
+ const h=await harness({gmail:true});const body={action:'team_save',email:staff.email,role:'support',reason:'Staff grant approved'};
+ const r=await h.send(body);assert.equal((await r.json()).delivery,'sent');const payload=JSON.parse(h.sends[0].body.payload);assert.equal(payload.action,'send');assert.equal(payload.to,staff.email);assert.match(payload.html,/Welcome to Truckload/);assert(h.calls.some(x=>x[1]==='admin_welcome_finish'&&x[2].p_provider==='gmail'&&x[2].p_status==='sent'));
+ assert.equal((await (await h.send({action:'team_notify',email:staff.email})).json()).delivery,'sent');assert.notEqual(payload.key,JSON.parse(h.sends[1].body.payload).key);
 });

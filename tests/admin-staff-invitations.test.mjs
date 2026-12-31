@@ -57,6 +57,14 @@ test('new staff are pending until verified; owner only, revocation, identity bin
  assert.equal(await accept(pendingUser,'pending@example.test'),true);
  assert.equal(await event(pending.attempt_id,'pending@example.test','provider-3','delivered'),true);
  const promoted=(await listing()).find(x=>x.email==='pending@example.test');assert.equal(promoted.pending,false);assert.equal(promoted.welcome_delivery,'delivered');assert.ok(promoted.last_sign_in_at);
+ assert.equal(await prepare(owner,'gmail@example.test'),'pending');
+ const gm=await begin('gmail@example.test');const gmId='<truckload-welcome-'+gm.attempt_id+'@gmail.com>';
+ assert.equal(await one('select admin_welcome_finish($1,$2,$3,$4) result',[gm.attempt_id,'sent','gmail',gmId]),'sent');
+ assert.equal((await one('select admin_gmail_welcome_pending() result')).find(x=>x.id===gm.attempt_id).provider_id,gmId);
+ assert.equal(await event(gm.attempt_id,'gmail@example.test',gmId,'delivered'),false);
+ assert.equal(await one('select admin_gmail_welcome_event($1,$2,$3,$4,$5) result',[gm.attempt_id,'gmail@example.test',gmId,'bounced',new Date().toISOString()]),true);
+ assert.equal((await listing()).find(x=>x.email==='gmail@example.test').welcome_delivery,'bounced');
+
 
  assert.equal(await one('select count(*)::int result from admin_staff_identities'),2);
  await db.exec(`reset role;set role authenticated;select set_config('request.jwt.claim.sub','${staff}',false);`);
