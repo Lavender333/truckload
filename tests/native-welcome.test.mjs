@@ -8,7 +8,7 @@ const html=fs.readFileSync(new URL('../dist/index.html',import.meta.url),'utf8')
 const defaultUser={id:'account-1',email:'driver@example.com',is_anonymous:false};
 const user=defaultUser;
 const flush=()=>new Promise(resolve=>setImmediate(resolve));
-async function start({ios=true,apple=false,appleResult={status:'cancelled'},initialProfile=null,store=false,environment='Sandbox',purchaseResult={status:'cancelled'},initialSession=false,workspace=false,authUser=defaultUser}={}){
+async function start({ios=true,apple=false,appleResult={status:'cancelled'},initialProfile=null,store=false,environment='Sandbox',purchaseResult={status:'cancelled'},initialSession=false,workspace=false,authUser=defaultUser,paid=false,initialActive=false,leaseUntil=Date.now()+120000}={}){
  const user=authUser;
  const nodes=new Map([...html.matchAll(/id="([^"]+)"/g)].map(([,id])=>[id,{
    value:'',textContent:'',hidden:false,disabled:false,checked:false,children:[],
@@ -31,15 +31,15 @@ async function start({ios=true,apple=false,appleResult={status:'cancelled'},init
    insert(changes){if(table==='driver_profiles'){profile={status:'active',...changes};calls.push(['profile',changes]);}return this;},
    update(changes){if(table==='driver_profiles'){profile={...profile,...changes};calls.push(['profile',changes]);}return this;},
    single:async()=>({data:profile})});
- let active=false;
- const native={isIOS:ios,capabilities:async()=>({appleSignIn:apple,subscriptions:store,subscriptionSandboxOnly:store}),haptic(){},signIn:async()=>appleResult,storage:{},
-  products:async()=>({products:[{id:monthlyId,period:'month',price:'$4.99',trial:true,offerConfigured:true},{id:annualId,period:'year',price:'$49.99',trial:false,offerConfigured:false}]}),
+ let active=initialActive;
+ const native={isIOS:ios,capabilities:async()=>({appleSignIn:apple,subscriptions:store,subscriptionSandboxOnly:store&&!paid}),haptic(){},signIn:async()=>appleResult,storage:{},
+  environment:async()=>({environment}),products:async()=>({products:[{id:monthlyId,period:'month',price:'$4.99',trial:true,offerConfigured:true},{id:annualId,period:'year',price:'$49.99',trial:false,offerConfigured:false}]}),
   restore:async()=>({transactions:[],otherAccount:false}),purchase:async(id,account)=>{calls.push(['purchase',id,account]);return purchaseResult;},
   finish:async(id,account)=>calls.push(['finish',id,account]),manage:async()=>{},onSubscriptionUpdated:async()=>null};
  const document={getElementById:$,addEventListener(){},createElement:()=>({textContent:''})};
- const window={...(workspace?{TruckloadWorkspace:{open:async(c,u)=>calls.push(['workspace',u.id])}}:{}),TruckloadNative:native,TRUCKLOAD_CLOUD:{enabled:true,url:'https://example.test',publishableKey:'public',providerAvailability:{apple,google:false}}};
- const client={auth,from,functions:{invoke:async(name,{body}={})=>{if(name!=='verify-apple-subscription')return {data:{rows:[]}};calls.push(['store',body?.action]);if(body?.action==='verify')active=true;return {data:{ready:true,accountId:user.id,environment,active,accepted:body?.action==='verify',transactionId:'456'}};}}};
- let options;await vm.runInNewContext(source,{window,document,createClient:(url,key,o)=>{options=o;return client;},subscriptionPlans,console});
+ const window={...(workspace?{TruckloadWorkspace:{open:async(c,u)=>calls.push(['workspace',u.id]),showGate:()=>calls.push(['gate'])}}:{}),TruckloadNative:native,TRUCKLOAD_CLOUD:{enabled:true,...(paid?{billingMode:'Production'}:{}),url:'https://example.test',publishableKey:'public',providerAvailability:{apple,google:false}}};
+ const client={auth,from,functions:{invoke:async(name,{body}={})=>{if(name!=='verify-apple-subscription')return {data:{rows:[]}};calls.push(['store',body?.action]);if(body?.action==='verify')active=true;return {data:{ready:true,accountId:user.id,environment,active,verification:{status:active?'trial':'inactive',expiresAtMs:leaseUntil,validUntilMs:leaseUntil},accepted:body?.action==='verify',transactionId:'456'}};}}};
+ let options;await vm.runInNewContext(source,{window,document,createClient:(url,key,o)=>{options=o;return client;},subscriptionPlans,console,setInterval:()=>0});
  const submit=async id=>{$(id).onsubmit({preventDefault(){}});await flush();};
  return {$,calls,submit,options};
 }
@@ -198,4 +198,19 @@ test('provider names and verified email are automatically saved when supplied; e
  const edited=await start({ios:false,initialSession:true,authUser:social,initialProfile:{first_name:'Edited',last_name:'Name',display_name:'Edited Name',contact_details_completed:true,status:'active'}});
  assert.equal(edited.calls.filter(c=>c[0]==='profile').length,0);assert.equal(edited.$('profileFirstName').value,'Edited');
  const email=await start({ios:false,initialSession:true});assert.equal(email.$('profileEmail').value,defaultUser.email);assert.equal(email.$('finishProfilePrompt').hidden,false);
+});
+
+
+test('production web and iOS workspace require fresh production entitlement',async()=>{
+ for(const ios of [false,true]){
+  const opts={ios,paid:true,store:ios,workspace:true,initialSession:true,environment:'Production'};
+  const inactive=await start(opts);
+  assert.ok(!inactive.calls.some(c=>c[0]==='workspace'));
+  const active=await start({...opts,initialActive:true});
+  assert.ok(active.calls.some(c=>c[0]==='workspace'));
+  const expired=await start({...opts,initialActive:true,leaseUntil:Date.now()-1000});
+  assert.ok(!expired.calls.some(c=>c[0]==='workspace'));
+ }
+ const sandbox=await start({ios:true,paid:true,store:true,workspace:true,initialSession:true,initialActive:true,environment:'Sandbox'});
+ assert.ok(!sandbox.calls.some(c=>c[0]==='workspace'));
 });
