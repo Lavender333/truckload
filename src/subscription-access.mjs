@@ -1,10 +1,9 @@
 import {hasPaidLease} from './paid-workspace-sync.mjs';
-// Free manual estimates remain usable without an account. Server RLS enforces
-// paid sync independently; this function only determines UI access.
+// Public paid access requires a verified subscription; server RLS independently enforces writes.
 export function subscriptionAccess({accountId,environment,verification,nowMs=Date.now()}={}){
  const signedIn=typeof accountId==='string'&&accountId.length>0;
  const base={
-  canUseCalculator:true,canScanDocuments:false,canCreateTrips:false,
+  canUseCalculator:false,canScanDocuments:false,canCreateTrips:false,
   canEditRecords:false,canTrackFuel:false,canTrackBusinessCosts:false,
   canViewRecords:signedIn,canExportRecords:signedIn,canDeleteAccount:signedIn,
   canManageSubscription:signedIn,canRestorePurchases:signedIn
@@ -16,7 +15,8 @@ export function subscriptionAccess({accountId,environment,verification,nowMs=Dat
  if(verification.status==='inactive'||(['trial','subscribed'].includes(verification.status)&&
     Number.isFinite(verification.expiresAtMs)&&verification.expiresAtMs<=nowMs))return {...base,screen:'choose-plan'};
  if(!hasPaidLease(verification,accountId,environment,nowMs))return {...base,screen:'checking-access'};
- return {...base,screen:'app',canScanDocuments:true,canCreateTrips:true,
+ return {...base,screen:'app',canUseCalculator:true,canScanDocuments:true,canCreateTrips:true,
    canEditRecords:true,canTrackFuel:true,canTrackBusinessCosts:true};
 }
+
 
