@@ -1,0 +1,10 @@
+import {createHash} from 'node:crypto';
+import {readFileSync,writeFileSync,mkdirSync} from 'node:fs';
+const source=new URL('../assets/truckload-icon.png.b64',import.meta.url);
+const output=new URL('../ios/App/App/Assets.xcassets/AppIcon.appiconset/AppIcon-512@2x.png',import.meta.url);
+const png=Buffer.from(readFileSync(source,'utf8').replace(/\s/g,''),'base64');
+const digest=createHash('sha256').update(png).digest('hex');
+if(digest!=='1d5a49fc948b52da335820540003042fbbca53353d893b23036fff4b9c072fe1'||png.readUInt32BE(16)!==1024||png.readUInt32BE(20)!==1024||png[25]!==2)throw Error('Incorrect Truckload app icon: expected approved opaque 1024px PNG.');
+mkdirSync(new URL('./',output),{recursive:true});
+writeFileSync(output,png);
+console.log('Prepared approved Truckload 1024×1024 app icon.');
