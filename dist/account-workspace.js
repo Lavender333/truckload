@@ -83,5 +83,7 @@
   }return rows;
  }
  async function downloadDocument(row){const {data,error}=await bucket().download(userId+'/'+row.id);if(error)throw Error('Original document unavailable.');return {...row.metadata,id:row.id,blob:data};}
- window.TruckloadWorkspace={open,close,showGate,uploadDocument,getDocument,findDocument,removeDocument,listDocuments,downloadDocument,documentStatus:n=>{documentsPending=n;if(n)status('Documents saved locally; '+n+' awaiting cloud sync.');else if(!sync?.pending)status('Your trips and documents are securely saved.');},get booted(){return booted}};
+ function resume(){if(booted&&document.body.classList.contains('account-required')){document.body.classList.remove('account-required');tab('dashboard');}}
+ window.TruckloadWorkspace={open,close,showGate,resume,uploadDocument,getDocument,findDocument,removeDocument,listDocuments,downloadDocument,documentStatus:n=>{documentsPending=n;if(n)status('Documents saved locally; '+n+' awaiting cloud sync.');else if(!sync?.pending)status('Your trips and documents are securely saved.');},get booted(){return booted}};
 })();
+
