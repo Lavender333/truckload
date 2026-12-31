@@ -442,3 +442,11 @@ verify_jwt = false
 [functions.public-stats]
 # Retired endpoint returns 410 to all callers, including cached clients.
 verify_jwt = false
+
+
+[functions.verify-apple-subscription]
+verify_jwt = true
+
+[functions.apple-subscription-notifications]
+# Apple JWS signatures are independently verified.
+verify_jwt = false
