@@ -32,6 +32,11 @@ test('admin profile changes are atomic and private; disabled customers cannot ac
   await assert.rejects(db.query('select * from admin_activity'),/permission denied/);
   assert.equal((await db.query('select * from driver_profiles')).rows.length,1);
   const payload=JSON.stringify({format:'truckload-cloud-backup',version:1,records:{}});
+  await assert.rejects(db.query('insert into driver_backups(user_id,payload,consent_version) values($1,$2,$3)',[driver,payload,'2026-11-04']),/row-level security/);
+  // Grant a known active entitlement as the verifier's service role, not as a customer.
+  await db.exec('reset role;set role service_role');
+  await db.query("insert into apple_paid_entitlements values($1,'Production','trial',now(),now()+interval '1 hour',now()+interval '4 minutes')",[driver]);
+  await db.exec('reset role;set role authenticated');
   await db.query('insert into driver_backups(user_id,payload,consent_version) values($1,$2,$3)',[driver,payload,'2026-11-04']);
   assert.equal((await db.query('select * from driver_backups')).rows.length,1);
   await db.exec('reset role');await db.query("update auth.users set banned_until=now()+interval '100 years' where id=$1",[driver]);
@@ -47,4 +52,5 @@ test('admin profile changes are atomic and private; disabled customers cannot ac
   await db.exec('set role authenticated');assert.equal((await db.query('select * from driver_profiles')).rows.length,1);assert.equal((await db.query('select * from driver_backups')).rows.length,1);
  }finally{await db.close();}
 });
+
 
