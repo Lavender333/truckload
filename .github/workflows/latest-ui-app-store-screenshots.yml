@@ -1,0 +1,25 @@
+name: Truckload Latest UI App Store screenshots
+on:
+  push:
+    branches: [release/latest-ui-app-store-captures]
+  workflow_dispatch:
+jobs:
+  capture:
+    if: github.ref == 'refs/heads/release/latest-ui-app-store-captures'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: pip install playwright reportlab
+      - run: python -m playwright install --with-deps chromium
+      - name: Capture current release UI with isolated fictional records and local PDF
+        run: python review-tools/latest-ui-capture.py
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Truckload-Latest-UI-Raw
+          path: Truckload-Latest-UI-Raw/
+          retention-days: 30
