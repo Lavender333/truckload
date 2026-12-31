@@ -24,7 +24,22 @@ if(configured && typeof window.fetch==='function'){
  }catch{}
 }
 const appleEnabled = configured && capabilities.appleSignIn === true && external.apple === true;
-const subscriptionEnabled = configured && capabilities.subscriptions === true && capabilities.subscriptionSandboxOnly === true;
+const paidMode = config?.billingMode === 'Production';
+const subscriptionEnabled = configured && capabilities.subscriptions === true && (capabilities.subscriptionSandboxOnly === true || paidMode);
+let accessUntil=0, openingWorkspace=false;
+function lockWorkspace(){accessUntil=0;window.TruckloadWorkspace?.showGate?.();}
+async function applyPaidAccess(data,account){
+ if(!paidMode)return;
+ const expires=Math.min(data.verification?.expiresAtMs??0,data.verification?.validUntilMs??0);
+ // Sandbox receipts may never unlock the shared production workspace.
+ if(data.environment!=='Production'||data.active!==true||!['trial','subscribed'].includes(data.verification?.status)||!Number.isFinite(expires)||expires<=Date.now()||account.id!==user?.id){lockWorkspace();return;}
+ accessUntil=expires;
+ if(openingWorkspace)return;
+ if(window.TruckloadWorkspace?.booted){window.TruckloadWorkspace.resume?.();return;}
+ openingWorkspace=true;
+ try{await window.TruckloadWorkspace?.open(client,account);}finally{openingWorkspace=false;}
+ if(accessUntil<=Date.now())lockWorkspace();
+}
 const secureSession = isNative;
 let storeReady = false;
 let accountProfile=null,profileLoaded=false,nativeProfileName=null;
@@ -77,7 +92,8 @@ function render() {
   $('profileArchive').disabled=$('profileReactivate').disabled=busy||!user||!profileLoaded;
   $('profileStatus').hidden=accountProfile?.status!=='archived';
   $('profileStatus').textContent = accountProfile?.status==='archived'?'Account archived — your records are retained.':'';
-  $('nativeSubscription').hidden = !subscriptionEnabled || !user || settingPassword;
+  $('nativeSubscription').hidden = (!subscriptionEnabled && !paidMode) || !user || settingPassword;
+  $('nativeRestore').hidden = $('nativeManage').hidden = !isNative;
   $('nativeRestore').disabled = busy || !subscriptionEnabled || !user;
   $('nativeManage').disabled = busy || !subscriptionEnabled || !user;
   $('nativePlans').querySelectorAll('button').forEach(el => {el.disabled = busy || !storeReady;});
@@ -233,8 +249,8 @@ async function signedIn(message='Signed in. Loading your account.') {
  if($('finishProfileAction'))$('finishProfileAction').onclick=()=>{if(typeof window.tab==='function')window.tab('account');$('profileDetails').open=true;$('profileFirstName').focus();};
  accountProfile=null;profileLoaded=false;fillProfile(null);$('profileAddressDetails').open=false;
  // A secondary backup/support outage must not make account creation look unsuccessful.
- const results=await Promise.allSettled([refreshProfile(),refreshBackup(),refreshRequests(),...(subscriptionEnabled?[refreshStore()]:[])]);
- if(window.TruckloadWorkspace) await window.TruckloadWorkspace.open(client,await currentUser());
+ const results=await Promise.allSettled([refreshProfile(),refreshBackup(),refreshRequests(),...((subscriptionEnabled||paidMode)?[refreshStore()]:[])]);
+ if(!paidMode && window.TruckloadWorkspace) await window.TruckloadWorkspace.open(client,await currentUser());
  const failures=results.filter(r=>r.status==='rejected').map(r=>r.reason.message);
  status.textContent=failures.length?failures.join(' '):'';
  window.refreshTruckloadRegistrationCount?.();
@@ -258,6 +274,7 @@ $('cloudSignOut').onclick = () => run(async () => {
   await window.TruckloadWorkspace?.close();
   const { error } = await client.auth.signOut({ scope: 'local' });
   if (error) throw error;
+  if(paidMode)lockWorkspace();
   storeReady=false; $('nativePlans').replaceChildren(); $('nativeSubscriptionStatus').textContent='';
   accountProfile=null;profileLoaded=false;fillProfile(null);$('profileAddressDetails').open=false;$('profileDetails').open=false;
   if($('profileEmail'))$('profileEmail').value='';nativeProfileName=null;
@@ -341,8 +358,10 @@ for(const provider of ['apple','google']){
 const storeStatus = $('nativeSubscriptionStatus');
 async function storeRequest(action, fields = {}) {
   const account = await currentUser();
-  const {data,error} = await client.functions.invoke('verify-apple-subscription',{body:{action,...fields}});
-  if(error || !data || data.accountId !== account.id || data.ready !== true || data.environment !== 'Sandbox' || typeof data.active !== 'boolean') throw Error('Subscription service is unavailable. Try again later.');
+  const environment=paidMode?(isNative?(await native.environment()).environment:'Production'):'Sandbox';
+  if(!['Production','Sandbox'].includes(environment))throw Error('Invalid subscription environment.');
+  const {data,error} = await client.functions.invoke('verify-apple-subscription',{body:{action,...fields,...(paidMode?{environment}:{})}});
+  if(error || !data || data.accountId !== account.id || data.ready !== true || data.environment !== environment || typeof data.active !== 'boolean') throw Error('Subscription service is unavailable. Try again later.');
   return {account,data};
 }
 async function acceptTransaction(transaction, accountId) {
@@ -359,15 +378,18 @@ async function reconcileStore(sync = false) {
 }
 async function refreshStore() {
   storeReady=false; $('nativePlans').replaceChildren();
-  storeStatus.textContent='Checking your test subscription…';
+  storeStatus.textContent=paidMode?'Checking your subscription…':'Checking your test subscription…';
   try {
     await storeRequest('status');
-    const otherAccount = await reconcileStore();
-    const {data} = await storeRequest('status');
+    const otherAccount = isNative ? await reconcileStore() : false;
+    const {data,account} = await storeRequest('status');
+    await applyPaidAccess(data,account);
     storeReady=true;
-    if(data.active === true) {storeStatus.textContent='Your Sandbox subscription is active. This is a test purchase.'; return;}
+    if(data.active === true) {storeStatus.textContent=paidMode?(data.environment==='Production'?'Your subscription is active.':'Sandbox purchase verified; it cannot unlock production records.'):'Your Sandbox subscription is active. This is a test purchase.'; return;}
     storeStatus.textContent=otherAccount?'A subscription is linked to another Truckload account. Sign in with that account to restore it.':'Choose your subscription.';
     if(otherAccount) return;
+    if(paidMode&&!isNative){storeStatus.textContent='Subscribe in Truckload on your iPhone or iPad using this same account, then sign in here. Eligible customers get one month free on the monthly plan; renews automatically unless canceled.';return;}
+    if(paidMode&&!subscriptionEnabled){storeStatus.textContent='This app build cannot offer subscriptions. Update Truckload.';return;}
     const result=await native.products();
     for(const plan of subscriptionPlans(result.products)) {
       const button=document.createElement('button'); button.type='button'; button.className='primary';
@@ -395,7 +417,7 @@ async function refreshStore() {
     if(!$('nativePlans').children.length)storeStatus.textContent='No App Store plans are available yet.';
   }catch{
     storeReady=false; $('nativePlans').replaceChildren();
-    storeStatus.textContent='Subscription service is unavailable. Your saved trips are still available.';
+    if(paidMode){lockWorkspace();storeStatus.textContent='Subscription verification unavailable. Your records are preserved. Retry shortly.';}else storeStatus.textContent='Subscription service is unavailable. Your saved trips are still available.';
   }finally{render();}
 }
 $('nativeRestore').onclick=()=>run(async()=>{if(!subscriptionEnabled||!user)return;await storeRequest('status');await reconcileStore(true);await refreshStore();});
@@ -410,7 +432,11 @@ if (configured) await run(async()=>{
   }
 });
 document.body?.classList?.remove('account-checking');
-document.addEventListener('visibilitychange',()=>{if(!document.hidden && subscriptionEnabled && user && !busy)void run(refreshStore);});
+document.addEventListener('visibilitychange',()=>{if(!document.hidden && (subscriptionEnabled||paidMode) && user && !busy)void run(refreshStore);});
+if(paidMode){
+ setInterval(()=>{if(user&&accessUntil&&accessUntil<=Date.now())lockWorkspace();},1000);
+ setInterval(()=>{if(user&&!busy&&!document.hidden)void run(refreshStore);},60000);
+}
 if(subscriptionEnabled && native.onSubscriptionUpdated) {
   void native.onSubscriptionUpdated(()=>{if(user && !busy)void run(refreshStore);}).catch(()=>{});
 }
@@ -418,4 +444,5 @@ if (!configured) status.textContent = 'Secure sign-in is temporarily unavailable
 if(client&&window.TruckloadWorkspace){client.auth.onAuthStateChange((event,session)=>{if(user&&(!session||session.user?.id!==user.id)){window.TruckloadWorkspace.showGate();setTimeout(()=>location.reload(),0);}});}
 
 })().catch(()=>{document.body?.classList?.remove('account-checking','cloud-working');const status=document.getElementById("cloudStatus");if(status)status.textContent="Account service is unavailable. Refresh to retry.";});
+
 
