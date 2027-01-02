@@ -8,7 +8,7 @@ const html=fs.readFileSync(new URL('../dist/index.html',import.meta.url),'utf8')
 const defaultUser={id:'account-1',email:'driver@example.com',is_anonymous:false};
 const user=defaultUser;
 const flush=()=>new Promise(resolve=>setImmediate(resolve));
-async function start({ios=true,apple=false,appleResult={status:'cancelled'},initialProfile=null,store=false,environment='Sandbox',purchaseResult={status:'cancelled'},initialSession=false,workspace=false,authUser=defaultUser,paid=false,initialActive=false,leaseUntil=Date.now()+120000}={}){
+async function start({ios=true,apple=false,webAppleOAuthEnabled=false,appleResult={status:'cancelled'},initialProfile=null,store=false,environment='Sandbox',purchaseResult={status:'cancelled'},initialSession=false,workspace=false,authUser=defaultUser,paid=false,initialActive=false,leaseUntil=Date.now()+120000}={}){
  const user=authUser;
  const nodes=new Map([...html.matchAll(/id="([^"]+)"/g)].map(([,id])=>[id,{
    value:'',textContent:'',hidden:false,disabled:false,checked:false,children:[],
@@ -38,7 +38,7 @@ async function start({ios=true,apple=false,appleResult={status:'cancelled'},init
   restore:async()=>({transactions:[],otherAccount:false}),purchase:async(id,account)=>{calls.push(['purchase',id,account]);return purchaseResult;},
   finish:async(id,account)=>calls.push(['finish',id,account]),manage:async()=>{},onSubscriptionUpdated:async()=>null};
  const document={getElementById:$,addEventListener(){},createElement:()=>({textContent:''})};
- const window={...(workspace?{TruckloadWorkspace:{open:async(c,u)=>calls.push(['workspace',u.id]),showGate:()=>calls.push(['gate'])}}:{}),TruckloadNative:native,TRUCKLOAD_CLOUD:{enabled:true,...(paid?{billingMode:'Production'}:{}),url:'https://example.test',publishableKey:'public',providerAvailability:{apple,google:false}}};
+ const window={...(workspace?{TruckloadWorkspace:{open:async(c,u)=>calls.push(['workspace',u.id]),showGate:()=>calls.push(['gate'])}}:{}),TruckloadNative:native,TRUCKLOAD_CLOUD:{enabled:true,...(paid?{billingMode:'Production'}:{}),url:'https://example.test',publishableKey:'public',webAppleOAuthEnabled,providerAvailability:{apple,google:false}}};
  const client={auth,from,functions:{invoke:async(name,{body}={})=>{if(name!=='verify-apple-subscription')return {data:{rows:[]}};calls.push(['store',body?.action]);if(body?.action==='verify')active=true;return {data:{ready:true,accountId:user.id,environment,active,verification:{status:active?'trial':'inactive',expiresAtMs:leaseUntil,validUntilMs:leaseUntil},accepted:body?.action==='verify',transactionId:'456'}};}}};
  let options;await vm.runInNewContext(source,{window,document,createClient:(url,key,o)=>{options=o;return client;},subscriptionPlans,console,setInterval:()=>0});
  const submit=async id=>{$(id).onsubmit({preventDefault(){}});await flush();};
@@ -239,4 +239,10 @@ test('native password reset still uses email code and requires setting a new pas
  assert.equal(calls[0][1].options.shouldCreateUser,false);
  $('cloudCode').value='123456';await submit('cloudVerifyCode');
  assert.equal($('cloudSetPassword').hidden,false);
+});
+
+test('native-only Apple provider does not advertise unsupported web OAuth',async()=>{
+ const native=await start({apple:true});assert.equal(native.$('nativeAppleAuth').hidden,false);
+ const web=await start({ios:false,apple:true});assert.equal(web.$('webOAuthapple').hidden,true);assert.equal(web.$('webSocial').hidden,true);
+ const oauth=await start({ios:false,apple:true,webAppleOAuthEnabled:true});assert.equal(oauth.$('webOAuthapple').hidden,false);
 });

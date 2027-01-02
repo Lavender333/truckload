@@ -23,6 +23,8 @@ if(configured && typeof window.fetch==='function'){
   }finally{clearTimeout(timeout);}
  }catch{}
 }
+// A native Apple client ID does not authorize browser OAuth. Enable web Apple separately only after configuring its Services ID and secret.
+const webProviderEnabled = provider => external[provider]===true && (provider!=='apple'||config?.webAppleOAuthEnabled===true);
 const appleEnabled = configured && capabilities.appleSignIn === true && external.apple === true;
 const paidMode = config?.billingMode === 'Production';
 const subscriptionEnabled = configured && capabilities.subscriptions === true && (capabilities.subscriptionSandboxOnly === true || paidMode);
@@ -79,8 +81,8 @@ function render() {
   $('webAuthChoices').hidden = isNative && !emailExpanded;
   $('cloudChooseCreate').textContent=isNative?'Use email code':'Continue with email';
   if($('webSignInTitle'))$('webSignInTitle').hidden=isNative;
-  if($('webSocial'))$('webSocial').hidden=isNative||(!external.apple&&!external.google);
-  for(const provider of ['apple','google'])if($('webOAuth'+provider))$('webOAuth'+provider).hidden=external[provider]!==true;
+  if($('webSocial'))$('webSocial').hidden=isNative||(!webProviderEnabled('apple')&&!webProviderEnabled('google'));
+  for(const provider of ['apple','google'])if($('webOAuth'+provider))$('webOAuth'+provider).hidden=!webProviderEnabled(provider);
   $('cloudAuthIntro').hidden = isNative && !emailExpanded;
   $('driverProfile').hidden = !user || settingPassword || !profileLoaded;
   const profileComplete=accountProfile?.contact_details_completed===true;
@@ -350,7 +352,7 @@ $('nativeAppleSignIn').onclick = () => run(async () => {
 for(const provider of ['apple','google']){
  const button=$('webOAuth'+provider);
  if(button)button.onclick=()=>run(async()=>{
-  if(isNative||external[provider]!==true)return;
+  if(isNative||!webProviderEnabled(provider))return;
   const {data,error}=await client.auth.signInWithOAuth({provider,options:{redirectTo:location.origin+location.pathname,skipBrowserRedirect:true}});
   if(error||!data?.url)throw Error('This sign-in method is unavailable. Continue with email.');
   location.assign(data.url);

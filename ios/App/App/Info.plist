@@ -3,7 +3,7 @@
 <plist version="1.0">
 <dict>
     <key>TruckloadAppleSignInEnabled</key>
-    <false/>
+    <true/>
     <key>TruckloadSubscriptionsEnabled</key>
     <false/>
     <key>TruckloadSubscriptionSandboxOnly</key>

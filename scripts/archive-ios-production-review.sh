@@ -29,7 +29,7 @@ JS
 xcodebuild -project "$workspace/ios/App/App.xcodeproj" -scheme App -configuration Release \
   -destination 'generic/platform=iOS' -archivePath "$archive" \
   CURRENT_PROJECT_VERSION="$TRUCKLOAD_BUILD_NUMBER" DEVELOPMENT_TEAM=24YM7QGF6R \
-  CODE_SIGN_STYLE=Automatic archive
+  CODE_SIGN_STYLE=Automatic -allowProvisioningUpdates archive
 bash scripts/validate-ios-archive.sh "$archive" --paid-review
 echo "Production-capable candidate: $archive"
 echo 'Local validation only. TestFlight purchase, restoration, refunds and cancellation must pass before public submission.'
