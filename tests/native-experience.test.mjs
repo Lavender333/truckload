@@ -35,8 +35,9 @@ test('subscription access rejects expired, revoked, upgraded, billing retry and 
  assert.ok(isActiveSubscription(transaction,4,{originalTransactionId:'123',gracePeriodExpiresDate:3000},2500));
  assert.equal(isActiveSubscription(transaction,4,{originalTransactionId:'other',gracePeriodExpiresDate:3000},2500),false);
 });
-test('release toggles default off; haptics keep native and website behavior separate',()=>{
+test('native Apple sign-in defaults on; subscriptions remain disabled and sandbox-only until release preparation',()=>{
  const plist=fs.readFileSync(new URL('../ios/App/App/Info.plist',import.meta.url),'utf8');
- assert.match(plist,/<key>TruckloadAppleSignInEnabled<\/key>\s*<false\/>/);
+ assert.match(plist,/<key>TruckloadAppleSignInEnabled<\/key>\s*<true\/>/);
  assert.match(plist,/<key>TruckloadSubscriptionsEnabled<\/key>\s*<false\/>/);
+ assert.match(plist,/<key>TruckloadSubscriptionSandboxOnly<\/key>\s*<true\/>/);
 });
