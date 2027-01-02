@@ -1,0 +1,85 @@
+name: Truckload Build 7 signed TestFlight upload
+on:
+  push:
+    branches: ['release/build-7-apple-sign-in']
+    paths: ['.github/workflows/ios-build7-testflight.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: truckload-build-7-testflight
+  cancel-in-progress: false
+jobs:
+  signed-testflight:
+    if: github.ref == 'refs/heads/release/build-7-apple-sign-in'
+    runs-on: xcode-27
+    timeout-minutes: 45
+    env:
+      TRUCKLOAD_BUILD_NUMBER: '7'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Verify Xcode, install dependencies and test
+        run: |
+          set -euo pipefail
+          bash scripts/check-xcode.sh
+          npm ci --no-audit --no-fund
+          npm run ios:prepare
+      - name: Prepare production-capable release candidate
+        run: |
+          set -euo pipefail
+          workspace="$PWD/build/production-subscription-7"
+          mkdir -p "$workspace"
+          cp -R ios "$workspace/ios"
+          app="$workspace/ios/App/App"
+          test -s "$app/Assets.xcassets/AppIcon.appiconset/AppIcon-512@2x.png"
+          /usr/libexec/PlistBuddy -c 'Set :TruckloadSubscriptionsEnabled true' "$app/Info.plist"
+          /usr/libexec/PlistBuddy -c 'Set :TruckloadSubscriptionSandboxOnly false' "$app/Info.plist"
+          node --input-type=module - "$app/public/cloud-config.js" <<'JS'
+          import {readFileSync,writeFileSync} from 'node:fs';
+          import vm from 'node:vm';
+          const path=process.argv[2],context={window:{}};
+          vm.runInNewContext(readFileSync(path,'utf8'),context);
+          const config=context.window.TRUCKLOAD_CLOUD;
+          if(config?.url!=='https://wxaghlxbiglxaqnbtjky.supabase.co'||!/^sb_publishable_[-A-Za-z0-9_]+$/.test(config.publishableKey))throw Error('Expected production backend and public key only.');
+          writeFileSync(path,'window.TRUCKLOAD_CLOUD = '+JSON.stringify({...config,billingMode:'Production'})+';\n');
+          JS
+      - name: Sign, validate and upload to App Store Connect for TestFlight
+        env:
+          ASC_PRIVATE_KEY: ${{ secrets.ASC_SIGNING_PRIVATE_KEY }}
+          ASC_KEY_ID: ${{ secrets.ASC_SIGNING_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_SIGNING_ISSUER_ID }}
+        run: |
+          set -euo pipefail
+          : "${ASC_PRIVATE_KEY:?Missing signing private key}"
+          : "${ASC_KEY_ID:?Missing signing key ID}"
+          : "${ASC_ISSUER_ID:?Missing signing issuer ID}"
+          umask 077
+          key_dir="$(mktemp -d "$RUNNER_TEMP/truckload-signing.XXXXXX")"
+          trap 'rm -rf "$key_dir"' EXIT
+          key_path="$key_dir/AuthKey_${ASC_KEY_ID}.p8"
+          printf '%s\n' "$ASC_PRIVATE_KEY" > "$key_path"
+          unset ASC_PRIVATE_KEY
+          openssl pkey -in "$key_path" -noout
+          archive="$PWD/build/Truckload-Production-7.xcarchive"
+          auth=(-allowProvisioningUpdates -authenticationKeyPath "$key_path" -authenticationKeyID "$ASC_KEY_ID" -authenticationKeyIssuerID "$ASC_ISSUER_ID")
+          xcodebuild -project build/production-subscription-7/ios/App/App.xcodeproj -scheme App -configuration Release \
+            -destination 'generic/platform=iOS' -archivePath "$archive" \
+            CURRENT_PROJECT_VERSION="$TRUCKLOAD_BUILD_NUMBER" DEVELOPMENT_TEAM=24YM7QGF6R \
+            CODE_SIGN_STYLE=Automatic "${auth[@]}" archive
+          bash scripts/validate-ios-archive.sh "$archive" --paid-review
+          test "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleVersion' "$archive/Products/Applications/App.app/Info.plist")" = 7
+          options="$key_dir/ExportOptions.plist"
+          /usr/libexec/PlistBuddy -c 'Add :method string app-store-connect' "$options"
+          /usr/libexec/PlistBuddy -c 'Add :destination string upload' "$options"
+          /usr/libexec/PlistBuddy -c 'Add :signingStyle string automatic' "$options"
+          /usr/libexec/PlistBuddy -c 'Add :teamID string 24YM7QGF6R' "$options"
+          /usr/libexec/PlistBuddy -c 'Add :manageAppVersionAndBuildNumber bool false' "$options"
+          plutil -lint "$options"
+          xcodebuild -exportArchive -archivePath "$archive" -exportOptionsPlist "$options" \
+            -exportPath "$PWD/build/testflight-upload" "${auth[@]}"
+          echo 'Upload completed; verify Build 7 processing and TestFlight in App Store Connect. No public submission or billing activation performed.'
